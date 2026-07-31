@@ -1,0 +1,214 @@
+# =============================================================================
+# Git Ignore - PDF RAG Chatbot
+#
+# Ignore everything in the backend directory
+backend/
+
+# =============================================================================
+# Core Development Files
+# =============================================================================
+
+# Environment files
+.env
+.env.example
+*.env.local
+
+# IDE and editor configurations
+.vscode
+.idea
+.vscode
+*.swp
+*.swo
+*~\
+
+# OS specific files
+.DS_Store
+Thumbs.db
+
+# Local development configs
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# =============================================================================
+# Python Files
+# =============================================================================
+
+# Virtual environments
+.venv
+.venv/
+venv/
+ENV/
+
+# PyCache and compiled files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Distribution / packaging
+.Python/dist/
+build/
+develop/
+*.egg-info/
+*.egg
+dist/
+
+# =============================================================================
+# Logs and Temporary Files
+# =============================================================================
+
+logs/
+*.log
+*.logs
+
+# Jupyter notebook files
+tests/"
+
+# =============================================================================
+# Frontend Files
+# =============================================================================
+
+# Build outputs
+frontend/dist/
+frontend/build/
+frontend/node_modules/
+
+# IDE config files in frontend
+frontend/.vscode/
+frontend/.idea/
+
+# =============================================================================
+# Docker and Container Files
+# =============================================================================
+
+# Docker build contexts
+.dockerignore
+Dockerfile.local
+
+# =============================================================================
+# System Files
+# =============================================================================
+
+# Unix hidden files
+.*.swp
+.*.swo
+.*.swpx
+
+# Temporary files
+*.tmp
+*.temp
+tmp/
+temp/
+
+# Lock files (already handled above)
+
+# =============================================================================
+# Documentation and Generated Files
+# =============================================================================
+
+# Generated API docs
+openapi.json
+*.md.html
+
+# =============================================================================
+# Version Control
+# =============================================================================
+
+# Git configuration
+.gitattributes
+.gitmodules
+
+# =============================================================================
+# Specific to PDF RAG Chatbot
+# =============================================================================
+
+# Project-specific files that should not be committed
+uploads/
+vectorstore/
+logs/
+
+# Backup and export files
+*.backup
+*.bak
+*.old
+
+# Service worker files
+frontend/public/sw.js
+
+# Project-specific configuration
+backend/app/config.py
+
+# =============================================================================
+# Test and Coverage Files
+# =============================================================================
+
+# Test coverage
+html_report/
+*.coverage
+
+# Coverage reports (from coverage.py)
+coverage/
+htmlcov/
+
+# Test results
+pytest_html_report.html
+*.xml
+
+# =============================================================================
+# OS and Editor Temp Files
+# =============================================================================
+
+# macOS
+.DS_Store
+.DS_Store
+
+# Windows
+Thumbs.db
+
+# Linux
+*.swp
+
+# =============================================================================
+# Project-specific directories to ignore
+# =============================================================================
+
+# Development environments
+env.dev
+
+# Download directories
+downloads/
+
+# Temporary processing directories
+processed/
+temp_proc/
+
+# Service worker caches
+sw-cache/
+
+# =============================================================================
+# All Python packages should be installed from requirements.txt
+# =============================================================================
+
+# Never commit requirements.txt changes (use pip-compile or similar)
+!requirements.txt  # Allow this file
+backend/requirements.txt  # Backend dependencies
+# Don't exclude frontend requirements (if exists)
+
+# =============================================================================
+# Sensitive Information
+# =============================================================================
+
+# Never commit any .env files
+*.env
+*.env.example
+
+# Never commit private keys or secrets
+*key*
+*.pem
+*.crt
+
+# =============================================================================
+# End of .gitignore
+# =============================================================================
