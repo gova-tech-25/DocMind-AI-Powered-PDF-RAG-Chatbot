@@ -18,7 +18,7 @@ This project converts the original Streamlit-based PDF RAG Chatbot into a produc
 
 ## Progress
 
-**Overall Completion: ~35%**
+**Overall Completion: ~65%**
 
 | Component | Status | Completion | Details |
 |-----------|--------|-----------|---------|
@@ -32,8 +32,13 @@ This project converts the original Streamlit-based PDF RAG Chatbot into a produc
 | **Backend Health Checks** | Done | 100% | MongoDB, ChromaDB, LLM readiness checks |
 | **Backend Docker** | Done | 100% | Production-ready Dockerfile with non-root user |
 | **Frontend Types & API Client** | Done | 100% | TypeScript interfaces + Axios client with token refresh |
-| **Frontend UI Components** | Not Started | 0% | No components, pages, hooks, or contexts built yet |
-| **Frontend Styling** | Not Started | 0% | TailwindCSS configured but no styles written |
+| **Frontend UI Components** | Done | 100% | Button, Input, Card, Modal, Badge, Spinner, Textarea |
+| **Frontend Pages** | Done | 100% | Login, Register, Chat, Documents, Settings, NotFound |
+| **Frontend Layout** | Done | 100% | Header, Sidebar, Layout wrapper |
+| **Frontend Auth** | Done | 100% | AuthContext, ProtectedRoute, useAuth hook |
+| **Frontend Hooks** | Done | 100% | useChats, useMessages, useDocuments |
+| **Frontend Theming** | Done | 100% | ThemeContext with light/dark/system support |
+| **Frontend Styling** | Done | 100% | Global CSS with TailwindCSS variables |
 | **Docker Compose** | Not Started | 0% | No docker-compose.yml yet |
 | **Testing** | Not Started | 0% | No tests written |
 | **CI/CD** | Not Started | 0% | No pipeline configured |
@@ -59,15 +64,53 @@ backend/app/
 └── utils/               # Loguru logging setup
 ```
 
-### Frontend - What's Built (2 files)
+### Frontend - What's Built (28 files)
 
 ```
 frontend/src/
-├── services/api.ts      # Axios client (auth, chat, document, health services)
-└── types/index.ts       # TypeScript interfaces for all domain objects
+├── main.tsx                  # App entry point
+├── App.tsx                   # Root component with routing
+├── vite-env.d.ts             # Vite type declarations
+├── lib/
+│   ├── utils.ts              # cn(), formatDate, formatFileSize
+│   ├── validators.ts         # Zod schemas for forms
+│   └── query-client.ts       # TanStack Query config
+├── styles/
+│   └── globals.css           # TailwindCSS + CSS variables
+├── contexts/
+│   ├── auth-context.tsx      # Auth state + provider
+│   └── theme-context.tsx     # Theme state + provider
+├── hooks/
+│   ├── use-chats.ts          # Chat CRUD operations
+│   ├── use-messages.ts       # Messages + streaming
+│   └── use-documents.ts      # Document management
+├── components/
+│   ├── ui/                   # Reusable primitives
+│   │   ├── button.tsx
+│   │   ├── input.tsx
+│   │   ├── textarea.tsx
+│   │   ├── card.tsx
+│   │   ├── modal.tsx
+│   │   ├── badge.tsx
+│   │   └── spinner.tsx
+│   ├── layout/
+│   │   ├── header.tsx
+│   │   ├── sidebar.tsx
+│   │   └── layout.tsx
+│   └── auth/
+│       └── protected-route.tsx
+├── pages/
+│   ├── login.tsx
+│   ├── register.tsx
+│   ├── chat.tsx
+│   ├── documents.tsx
+│   ├── settings.tsx
+│   └── not-found.tsx
+├── services/
+│   └── api.ts               # Axios client (auth, chat, document, health)
+└── types/
+    └── index.ts             # TypeScript interfaces for all domains
 ```
-
-**Frontend still needs:** main.tsx, App.tsx, all components (30+), all pages (7), all hooks (6), contexts, styling, routing.
 
 ### Known Backend Issues
 
@@ -209,12 +252,14 @@ pdf-rag-chatbot/
 │   └── .env.example
 ├── frontend/
 │   ├── src/
-│   │   ├── services/        # API client
-│   │   ├── types/           # TypeScript types
-│   │   ├── components/      # (planned)
-│   │   ├── pages/           # (planned)
-│   │   ├── hooks/           # (planned)
-│   │   └── contexts/        # (planned)
+│   │   ├── components/        # UI + Layout + Auth components
+│   │   ├── pages/             # Login, Register, Chat, Documents, Settings
+│   │   ├── hooks/             # useChats, useMessages, useDocuments
+│   │   ├── contexts/          # AuthContext, ThemeContext
+│   │   ├── services/          # API client
+│   │   ├── types/             # TypeScript types
+│   │   ├── lib/               # Utils, validators, query client
+│   │   └── styles/            # Global CSS
 │   ├── package.json
 │   ├── vite.config.ts
 │   └── tailwind.config.cjs
@@ -240,19 +285,19 @@ pdf-rag-chatbot/
 - [x] Health and readiness checks
 - [x] Docker containerization
 
-### Phase 2: Frontend Development (In Progress)
+### Phase 2: Frontend Development (Done)
 - [x] Project setup (Vite + React + TypeScript + TailwindCSS)
 - [x] TypeScript type definitions
 - [x] Axios API client with token refresh
-- [ ] App entry point (main.tsx) and routing (App.tsx)
-- [ ] UI component library (Button, Input, Card, Modal, etc.)
-- [ ] Layout components (Header, Sidebar, Footer)
-- [ ] Auth pages (Login, Register) + AuthContext
-- [ ] Chat interface (MessageList, MessageInput, StreamingResponse)
-- [ ] Document management page (Upload, List, Delete)
-- [ ] Settings page
-- [ ] Custom hooks (useAuth, useChats, useMessages, useDocuments)
-- [ ] Theme support (light/dark mode)
+- [x] App entry point (main.tsx) and routing (App.tsx)
+- [x] UI component library (Button, Input, Card, Modal, Badge, Spinner, Textarea)
+- [x] Layout components (Header, Sidebar, Layout wrapper)
+- [x] Auth pages (Login, Register) + AuthContext + ProtectedRoute
+- [x] Chat interface (MessageList, MessageInput, StreamingResponse, Markdown rendering)
+- [x] Document management page (Upload, List, Delete, Reprocess)
+- [x] Settings page (Profile, Theme toggle)
+- [x] Custom hooks (useAuth, useChats, useMessages, useDocuments)
+- [x] Theme support (light/dark/system mode)
 
 ### Phase 3: Integration & Polish
 - [ ] Connect frontend to backend
