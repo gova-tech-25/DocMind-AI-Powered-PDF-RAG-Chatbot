@@ -1,24 +1,81 @@
-# PDF RAG Chatbot
+# DocMind - AI-Powered PDF RAG Chatbot
 
-> AI-powered conversational platform that processes PDFs and provides contextual Q&A using Retrieval-Augmented Generation (RAG).
+> AI-powered conversational platform that processes PDFs and provides contextual Q&A using Retrieval-Augmented Generation (RAG). Built with a FastAPI backend, React + TypeScript frontend, MongoDB, and ChromaDB.
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/backend-FastAPI-009688)
 ![React](https://img.shields.io/badge/frontend-React%2018%20%2B%20TypeScript-61DAFB)
 ![MongoDB](https://img.shields.io/badge/database-MongoDB-47A248)
 ![ChromaDB](https://img.shields.io/badge/vector%20store-ChromaDB-orange)
-![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 ---
 
-## Features
+## Project Overview
 
-- Upload, process, and search PDF documents
-- RAG pipeline built on LangChain for contextual retrieval
-- Real-time streaming chat with persistent history
-- JWT authentication with per-user vector store isolation
-- Multi-provider LLM support - Gemini, Groq, Ollama, HuggingFace
-- Admin controls for user management and monitoring
+This project converts the original Streamlit-based PDF RAG Chatbot into a production-ready fullstack web application with a decoupled frontend and backend architecture.
+
+---
+
+## Progress
+
+**Overall Completion: ~35%**
+
+| Component | Status | Completion | Details |
+|-----------|--------|-----------|---------|
+| **Backend API Framework** | Done | 95% | FastAPI app factory, routing, CORS, middleware |
+| **Backend Models & Schemas** | Done | 100% | User, ChatSession, Message, DocumentMeta (Beanie + Pydantic) |
+| **Backend Auth** | Done | 95% | JWT (access + refresh), bcrypt, register/login/logout/me |
+| **Backend Chat & Messages** | Done | 90% | Full CRUD for chat sessions and messages |
+| **Backend Documents** | Done | 85% | Upload, process, vectorize, delete, reprocess PDFs |
+| **Backend RAG Pipeline** | Done | 90% | Full LangChain port: embed, split, retrieve, query |
+| **Backend LLM Service** | Done | 100% | 4 providers: Gemini, Groq, Ollama, HuggingFace |
+| **Backend Health Checks** | Done | 100% | MongoDB, ChromaDB, LLM readiness checks |
+| **Backend Docker** | Done | 100% | Production-ready Dockerfile with non-root user |
+| **Frontend Types & API Client** | Done | 100% | TypeScript interfaces + Axios client with token refresh |
+| **Frontend UI Components** | Not Started | 0% | No components, pages, hooks, or contexts built yet |
+| **Frontend Styling** | Not Started | 0% | TailwindCSS configured but no styles written |
+| **Docker Compose** | Not Started | 0% | No docker-compose.yml yet |
+| **Testing** | Not Started | 0% | No tests written |
+| **CI/CD** | Not Started | 0% | No pipeline configured |
+
+### Backend - What's Built (37 files)
+
+```
+backend/app/
+├── main.py              # FastAPI app factory with lifespan
+├── config.py            # Pydantic Settings (all env vars)
+├── database.py          # MongoDB (Beanie) + ChromaDB init
+├── api/v1/
+│   ├── auth/auth.py     # Register, login, refresh, me, logout
+│   ├── chats/chats.py   # Chat session CRUD + messages
+│   ├── documents/       # Upload, list, delete, reprocess PDFs
+│   ├── messages/        # List, get, delete messages
+│   ├── query/query.py   # RAG query + SSE streaming
+│   └── health/          # Health + readiness checks
+├── models/              # User, ChatSession, Message, DocumentMeta
+├── schemas/             # Pydantic request/response schemas
+├── services/            # auth, chat, document, rag, llm, vector
+├── core/                # JWT security, custom exceptions
+└── utils/               # Loguru logging setup
+```
+
+### Frontend - What's Built (2 files)
+
+```
+frontend/src/
+├── services/api.ts      # Axios client (auth, chat, document, health services)
+└── types/index.ts       # TypeScript interfaces for all domain objects
+```
+
+**Frontend still needs:** main.tsx, App.tsx, all components (30+), all pages (7), all hooks (6), contexts, styling, routing.
+
+### Known Backend Issues
+
+- Duplicate `create_application()` in `main.py` (lines 44 and 125)
+- Missing `List` import in `documents.py` (multi-upload will crash)
+- WebSocket endpoint has hardcoded `user_id` (not production-ready)
+- Streaming is simulated (token splitting, not true LLM streaming)
+- Token blacklist is in-memory (Redis not wired yet)
 
 ---
 
@@ -26,10 +83,108 @@
 
 | Layer | Stack |
 |---|---|
-| **Backend** | FastAPI (Python, async) |
-| **Database** | MongoDB (Beanie ODM) |
+| **Frontend** | React 18, TypeScript, Vite, TailwindCSS, Radix UI, TanStack Query, Axios |
+| **Backend** | FastAPI (Python, async), Uvicorn |
+| **Database** | MongoDB (Beanie ODM, Motor async driver) |
 | **Vector Store** | ChromaDB (per-user isolated collections) |
-| **Auth** | JWT-based, role-based access control |
+| **LLM Providers** | Gemini, Groq, Ollama, HuggingFace |
+| **Auth** | JWT (access + refresh tokens), bcrypt |
+
+---
+
+## API Endpoints
+
+All routes under `/api/v1/`:
+
+| Method | Endpoint | Description | Auth |
+|--------|----------|-------------|------|
+| POST | `/auth/register` | Register new user | Public |
+| POST | `/auth/login` | Login, return tokens | Public |
+| POST | `/auth/refresh` | Refresh access token | Refresh token |
+| GET | `/auth/me` | Get current user | Required |
+| POST | `/auth/logout` | Invalidate token | Required |
+| POST | `/chats/` | Create chat session | Required |
+| GET | `/chats/` | List user's chats | Required |
+| GET | `/chats/{chat_id}` | Get chat with messages | Required |
+| PATCH | `/chats/{chat_id}` | Update chat title | Required |
+| DELETE | `/chats/{chat_id}` | Delete chat | Required |
+| POST | `/chats/{chat_id}/messages/` | Send message (SSE streaming) | Required |
+| GET | `/chats/{chat_id}/messages/` | List messages | Required |
+| POST | `/documents/upload` | Upload PDF(s) | Required |
+| GET | `/documents/` | List documents | Required |
+| DELETE | `/documents/{doc_id}` | Delete document | Required |
+| POST | `/query/` | RAG query (non-streaming) | Required |
+| POST | `/query/stream` | RAG query (SSE streaming) | Required |
+| GET | `/health/` | Health check | Public |
+| GET | `/health/ready` | Readiness check | Public |
+
+Interactive docs at `http://localhost:8000/docs`
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- Python 3.10+
+- MongoDB 7.0+
+- Node.js 18+ (for frontend)
+- An LLM API key (Gemini, Groq, or HuggingFace)
+
+### Backend Setup
+
+```bash
+cd backend
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Create .env file (see .env.example)
+cp .env.example .env
+# Edit .env with your keys
+
+# Start MongoDB (if running locally)
+mongod --dbpath /tmp/mongodb
+
+# Run the server
+uvicorn app.main:app --reload
+```
+
+### Frontend Setup
+
+```bash
+cd frontend
+
+# Install dependencies
+npm install
+
+# Run dev server
+npm run dev
+```
+
+Frontend runs on `http://localhost:5173` and proxies API requests to the backend on port 8000.
+
+### Environment Variables
+
+See `backend/.env.example` for the full list. Key variables:
+
+```env
+# MongoDB
+MONGODB_URI=mongodb://localhost:27017
+MONGODB_DB=pdf_chatbot
+
+# Auth
+SECRET_KEY=your-secret-key-min-32-chars
+ALGORITHM=HS256
+ACCESS_TOKEN_EXPIRE_MINUTES=30
+
+# LLM (choose one)
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=your_key
+
+# ChromaDB
+CHROMA_PERSIST_DIR=./vectorstore
+```
 
 ---
 
@@ -39,256 +194,101 @@
 pdf-rag-chatbot/
 ├── backend/
 │   ├── app/
-│   │   ├── __init__.py
-│   │   ├── config.py
-│   │   ├── database.py
-│   │   ├── models/
-│   │   ├── schemas/
-│   │   ├── api/
-│   │   │   ├── v1/
-│   │   └── services/
+│   │   ├── api/v1/          # Route handlers
+│   │   ├── core/            # Security, exceptions
+│   │   ├── models/          # Beanie document models
+│   │   ├── schemas/         # Pydantic schemas
+│   │   ├── services/        # Business logic
+│   │   ├── utils/           # Logging
+│   │   ├── config.py        # Settings
+│   │   ├── database.py      # DB init
+│   │   └── main.py          # App factory
+│   ├── tests/               # (empty)
 │   ├── Dockerfile
-│   └── requirements.txt
+│   ├── requirements.txt
+│   └── .env.example
 ├── frontend/
 │   ├── src/
-│   │   ├── components/
-│   │   ├── hooks/
-│   │   ├── pages/
-│   │   ├── services/
-│   │   ├── contexts/
-│   │   ├── types/
-│   └── vite.config.ts
-├── docker-compose.yml
-└── README.md
+│   │   ├── services/        # API client
+│   │   ├── types/           # TypeScript types
+│   │   ├── components/      # (planned)
+│   │   ├── pages/           # (planned)
+│   │   ├── hooks/           # (planned)
+│   │   └── contexts/        # (planned)
+│   ├── package.json
+│   ├── vite.config.ts
+│   └── tailwind.config.cjs
+├── pdf-chatbot/             # Original Streamlit app
+│   ├── src/                 # Original RAG modules
+│   └── app.py               # Streamlit UI
+└── FULLSTACK_REQUIREMENTS.md # Full project spec
 ```
-
----
-
-## API Endpoints
-
-All API routes are under `/api/v1/` prefix:
-
-```http
-GET/POST/DELETE  /api/v1/auth/           # Authentication
-GET/POST/DELETE  /api/v1/chats/          # Chat sessions
-GET/POST/DELETE  /api/v1/messages/       # Messages
-GET/POST/DELETE  /api/v1/documents/      # Document management
-POST             /api/v1/query/          # RAG queries (streaming)
-GET              /api/v1/health/         # Health checks
-```
-
-Interactive API docs available at `http://localhost:8000/docs` once the server is running.
-
----
-
-## Getting Started
-
-### Local Development
-
-```bash
-# Clone the repository
-git clone <repo-url>
-cd pdf-rag-chatbot
-
-# Navigate to backend directory
-cd backend
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Run the application
-uvicorn app.main:app --reload
-```
-
-### Docker Deployment
-
-```bash
-# Build and run with Docker Compose
-
-# Build the image
-docker build -t pdf-rag-backend backend/
-
-# Run with Docker Compose (with MongoDB)
-docker-compose up -d
-
-# View logs
-docker-compose logs -f backend
-```
-
-### Environment Variables
-
-Create a `.env` file in the `backend/` directory:
-
-```env
-# JWT Auth
-SECRET_KEY=your-very-secure-production-secret-key-here
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=30
-REFRESH_TOKEN_EXPIRE_DAYS=30
-
-# MongoDB
-MONGODB_URI=mongodb://localhost:27017
-MONGODB_DB=pdf_chatbot
-
-# LLM Provider (choose one)
-LLM_PROVIDER=gemini
-GEMINI_API_KEY=your_gemini_api_key_here
-
-# ChromaDB
-CHROMA_PERSIST_DIR=./vectorstore
-
-# Server
-DEBUG=true
-PORT=8000
-```
-
-### Local Development Setup
-
-For local development, you'll need:
-
-```bash
-# Install MongoDB
-# Visit https://www.mongodb.com/try/download/community for your platform
-
-# Install dependencies
-cd backend
-pip install -r requirements.txt
-
-# Run MongoDB
-mongod --dbpath /tmp/mongodb
-
-# Start the backend
-uvicorn app.main:app --reload
-```
-
-The backend will create necessary directories for uploads, vector store, and logs.
 
 ---
 
 ## Development Roadmap
 
-### Phase 1: Backend Implementation ✅
-- FastAPI app factory with lifecycle management
-- MongoDB models with Beanie ODM (User, ChatSession, Message, DocumentMeta)
-- JWT authentication with bcrypt password hashing
-- RAG pipeline integration with LangChain
-- Complete API with 15+ endpoints
-- Docker containerization
+### Phase 1: Backend Implementation (Done)
+- [x] FastAPI app factory with lifecycle management
+- [x] MongoDB models (User, ChatSession, Message, DocumentMeta)
+- [x] JWT authentication (register, login, refresh, logout)
+- [x] Chat CRUD + message management
+- [x] Document upload, processing, and vector store integration
+- [x] RAG pipeline (LangChain: embed, split, retrieve, query)
+- [x] Multi-provider LLM support (Gemini, Groq, Ollama, HuggingFace)
+- [x] SSE streaming query endpoint
+- [x] Health and readiness checks
+- [x] Docker containerization
 
-### Phase 2: Frontend Development 🔄
-- React 18 + TypeScript application
-- UI components with TailwindCSS + Radix UI
-- Auth flows and protected routes
-- Chat interface with streaming
-- Document management
+### Phase 2: Frontend Development (In Progress)
+- [x] Project setup (Vite + React + TypeScript + TailwindCSS)
+- [x] TypeScript type definitions
+- [x] Axios API client with token refresh
+- [ ] App entry point (main.tsx) and routing (App.tsx)
+- [ ] UI component library (Button, Input, Card, Modal, etc.)
+- [ ] Layout components (Header, Sidebar, Footer)
+- [ ] Auth pages (Login, Register) + AuthContext
+- [ ] Chat interface (MessageList, MessageInput, StreamingResponse)
+- [ ] Document management page (Upload, List, Delete)
+- [ ] Settings page
+- [ ] Custom hooks (useAuth, useChats, useMessages, useDocuments)
+- [ ] Theme support (light/dark mode)
 
-### Phase 3: Integration & Deployment 🔄
-- Frontend-backend integration
-- E2E testing with Playwright
-- CI/CD pipeline setup
-- Production deployment
+### Phase 3: Integration & Polish
+- [ ] Connect frontend to backend
+- [ ] Fix CORS, auth flow, token refresh
+- [ ] Error boundaries and loading states
+- [ ] Performance optimization
 
----
-
-## Project Status
-
-| Component | Status | Description |
-|-----------|--------|-------------|
-| **Backend** | ✅ Complete | Production-ready FastAPI implementation |
-| **Frontend** | 🔄 In Progress | React components being developed |
-| **Testing** | 🔄 Planned | E2E and integration tests planned |
-| **Documentation** | ✅ Complete | API docs, README, environment setup |
-
-**Backend Feature Count:** 15+ API endpoints, 3 database collections, 4 LLM providers
+### Phase 4: Deployment
+- [ ] docker-compose.yml (MongoDB + Redis + Backend + Frontend)
+- [ ] E2E testing with Playwright
+- [ ] CI/CD pipeline (GitHub Actions)
+- [ ] Production deployment
 
 ---
 
 ## Security Features
 
-- **Authentication**: JWT with refresh tokens, bcrypt password hashing
-- **Authorization**: Role-based access control, user isolation
-- **Data Protection**: TLS, secure headers, input validation
-- **API Security**: CORS configuration, rate limiting planned
+- **Authentication**: JWT with access + refresh tokens, bcrypt password hashing
+- **Authorization**: Per-user data isolation, ownership verification
 - **File Upload**: MIME type validation, size limits
-
----
-
-## Scalability
-
-- **Horizontal Scaling**: Docker containers, load balancer support
-- **Database Isolation**: Per-user ChromaDB collections
-- **Caching**: Redis integration planned for performance
-- **Background Jobs**: Document processing via Celery planned
+- **API Security**: CORS configuration, input validation (Pydantic)
+- **Data Protection**: No secrets in logs, secure token handling
 
 ---
 
 ## Future Enhancements
 
-1. Multi-format support: Add support for DOCX, TXT, EPUB
-2. Advanced RAG: Web search, document summarization
-3. Analytics: Usage analytics, performance monitoring
-4. Admin Panel: User management, system monitoring
-5. Mobile Apps: React Native applications
-6. Cloud Hosting: AWS/Azure/GCP deployment options
-
----
-
-## Technical Highlights
-
-- User Isolation: Each user has dedicated vector store collections
-- Real-time Chat: Streaming responses for better UX
-- Memory Persistence: Chat history stored in MongoDB
-- Multi-provider: Support for both cloud and self-hosted LLMs
-- Production Ready: Error handling, health checks, monitoring ready
+1. Multi-format support (DOCX, TXT, EPUB)
+2. Advanced RAG (web search, document summarization)
+3. Admin dashboard with user management
+4. Usage analytics and monitoring
+5. Mobile apps (React Native)
+6. Cloud deployment (AWS/Azure/GCP)
 
 ---
 
 ## License
 
-This project is licensed under the MIT License.
-
-```
-Copyright (c) 2025 PDF RAG Chatbot Team
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
----
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Implement your changes
-4. Add tests if applicable
-5. Submit a pull request
-
-For major changes, please open an issue first to discuss what you'd like to change.
-
----
-
-## Acknowledgments
-
-- Inspired by the original Streamlit-based PDF RAG Chatbot
-- Built with love using FastAPI, LangChain, React
-- Special thanks to the open-source communities for their amazing libraries
-
----
-
-*Ready to build the future of document AI interaction! 🚀*
+MIT License - see [LICENSE](LICENSE) for details.
