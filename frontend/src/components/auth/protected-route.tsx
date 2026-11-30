@@ -3,7 +3,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { Spinner } from '@/components/ui/spinner';
 
 export function ProtectedRoute() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { user, isAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {
     return (
@@ -17,5 +17,5 @@ export function ProtectedRoute() {
     return <Navigate to="/login" replace />;
   }
 
-  return <Outlet />;
+  return <Outlet key={user?.id} />;
 }

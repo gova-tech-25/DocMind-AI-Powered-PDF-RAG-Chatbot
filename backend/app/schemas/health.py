@@ -15,9 +15,16 @@ class HealthResponse(BaseModel):
     environment: str
 
 
+class ProviderAvailability(BaseModel):
+    name: str
+    configured: bool
+    status: str
+
+
 class ReadinessResponse(BaseModel):
     """Readiness check response."""
 
     status: str
     checks: Dict[str, bool]
     details: Optional[Dict[str, str]] = None
+    provider: ProviderAvailability

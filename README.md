@@ -2,7 +2,7 @@
 
 > AI-powered conversational platform that processes PDFs and provides contextual Q&A using Retrieval-Augmented Generation (RAG). Built with a FastAPI backend, React + TypeScript frontend, MongoDB, and ChromaDB.
 
-![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![Python](https://img.shields.io/badge/python-3.13-blue)
 ![FastAPI](https://img.shields.io/badge/backend-FastAPI-009688)
 ![React](https://img.shields.io/badge/frontend-React%2018%20%2B%20TypeScript-61DAFB)
 ![MongoDB](https://img.shields.io/badge/database-MongoDB-47A248)
@@ -18,7 +18,7 @@ This project converts the original Streamlit-based PDF RAG Chatbot into a produc
 
 ## Progress
 
-**Overall Completion: ~65%**
+**Overall Completion: ~90%**
 
 | Component | Status | Completion | Details |
 |-----------|--------|-----------|---------|
@@ -39,9 +39,9 @@ This project converts the original Streamlit-based PDF RAG Chatbot into a produc
 | **Frontend Hooks** | Done | 100% | useChats, useMessages, useDocuments |
 | **Frontend Theming** | Done | 100% | ThemeContext with light/dark/system support |
 | **Frontend Styling** | Done | 100% | Global CSS with TailwindCSS variables |
-| **Docker Compose** | Not Started | 0% | No docker-compose.yml yet |
-| **Testing** | Not Started | 0% | No tests written |
-| **CI/CD** | Not Started | 0% | No pipeline configured |
+| **Docker Compose** | Done | 100% | Full stack: MongoDB + Redis + Backend + Frontend (nginx) |
+| **Testing** | Done | 70% | Backend pytest suite + Playwright E2E specs (requires running stack) |
+| **CI/CD** | Done | 80% | GitHub Actions: backend tests, frontend lint/build, E2E job |
 
 ### Backend - What's Built (37 files)
 
@@ -112,13 +112,13 @@ frontend/src/
     └── index.ts             # TypeScript interfaces for all domains
 ```
 
-### Known Backend Issues
+### Backend Issues (Resolved)
 
-- Duplicate `create_application()` in `main.py` (lines 44 and 125)
-- Missing `List` import in `documents.py` (multi-upload will crash)
-- WebSocket endpoint has hardcoded `user_id` (not production-ready)
-- Streaming is simulated (token splitting, not true LLM streaming)
-- Token blacklist is in-memory (Redis not wired yet)
+- ~~Duplicate `create_application()` in `main.py`~~ → removed the duplicate factory
+- ~~Missing `List` import in `documents.py`~~ → multi-upload no longer crashes
+- ~~WebSocket endpoint has hardcoded `user_id`~~ → now authenticates the JWT token (`/api/v1/query/ws/query`)
+- ~~Streaming is simulated (token splitting, not true LLM streaming)~~ → `/stream` now uses `chain.astream` via `llm_service.stream_chain` with a non-streaming fallback; also fixed the `await` on a sync `query_chain` that would crash all query endpoints
+- Refresh tokens rotate atomically in MongoDB. Redis is optional for authentication.
 
 ---
 
@@ -128,7 +128,7 @@ frontend/src/
 |---|---|
 | **Frontend** | React 18, TypeScript, Vite, TailwindCSS, Radix UI, TanStack Query, Axios |
 | **Backend** | FastAPI (Python, async), Uvicorn |
-| **Database** | MongoDB (Beanie ODM, Motor async driver) |
+| **Database** | MongoDB (Beanie ODM, PyMongo Async driver) |
 | **Vector Store** | ChromaDB (per-user isolated collections) |
 | **LLM Providers** | Gemini, Groq, Ollama, HuggingFace |
 | **Auth** | JWT (access + refresh tokens), bcrypt |
@@ -167,69 +167,103 @@ Interactive docs at `http://localhost:8000/docs`
 
 ## Getting Started
 
-### Prerequisites
+Use Python 3.13 for the backend, Node.js 22 for the frontend, and MongoDB 7 or a compatible server. Docker and CI use the same Python and Node versions. Redis is optional for the application. Refresh sessions are stored in MongoDB.
 
-- Python 3.10+
-- MongoDB 7.0+
-- Node.js 18+ (for frontend)
-- An LLM API key (Gemini, Groq, or HuggingFace)
+### Run locally
 
-### Backend Setup
+From the repository root in PowerShell, create a separate virtual environment and set up the backend.
 
-```bash
-cd backend
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Create .env file (see .env.example)
-cp .env.example .env
-# Edit .env with your keys
-
-# Start MongoDB (if running locally)
-mongod --dbpath /tmp/mongodb
-
-# Run the server
-uvicorn app.main:app --reload
+```powershell
+$pythonEnv = Join-Path $env:LOCALAPPDATA 'DocMind\venv-313'
+py -3.13 -m venv $pythonEnv
+& "$pythonEnv\Scripts\python.exe" -m pip install -r backend/requirements.txt
+if (-not (Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
+& "$pythonEnv\Scripts\python.exe" -c 'import secrets; print(secrets.token_urlsafe(48))'
 ```
 
-### Frontend Setup
+For a new environment, set `SECRET_KEY` to the generated value in `backend/.env`. Keep your existing signing key if it already meets the requirements. Set `MONGODB_URI` if MongoDB is elsewhere. On Linux, install the PyTorch CPU wheel from `https://download.pytorch.org/whl/cpu` with `pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0'` before installing the backend requirements.
 
-```bash
-cd frontend
-
-# Install dependencies
-npm install
-
-# Run dev server
-npm run dev
+```powershell
+Set-Location backend
+& "$pythonEnv\Scripts\python.exe" -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Frontend runs on `http://localhost:5173` and proxies API requests to the backend on port 8000.
+In a second terminal at the repository root, run `Set-Location frontend`, `npm ci`, and `npm run dev`. Open `http://localhost:5173`. Vite proxies `/api/v1` to the local backend. For a separately hosted API, set `VITE_API_URL` in `frontend/.env.local` and configure the backend CORS allowlist.
 
-### Environment Variables
+### Run with Docker Compose
 
-See `backend/.env.example` for the full list. Key variables:
+Set `SECRET_KEY` in a private `.env` at the repository root. Set only the optional provider variables you intend to use. Run the following from the repository root.
 
-```env
-# MongoDB
-MONGODB_URI=mongodb://localhost:27017
-MONGODB_DB=pdf_chatbot
-
-# Auth
-SECRET_KEY=your-secret-key-min-32-chars
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=30
-
-# LLM (choose one)
-LLM_PROVIDER=gemini
-GEMINI_API_KEY=your_key
-
-# ChromaDB
-CHROMA_PERSIST_DIR=./vectorstore
+```text
+docker compose config --quiet
+docker compose up --build --wait --wait-timeout 420
+docker compose exec -T frontend nginx -t
 ```
 
----
+Open `http://localhost`. Set `FRONTEND_PORT` in the root `.env` to use a different local port. The frontend binds to loopback, and MongoDB and Redis communicate over the Compose network. Named volumes retain database data, uploads, Chroma indexes, logs, and the CPU model cache. Docker warms MiniLM at startup. The first start can need network access to download the model weights.
+
+The default upload policy is 50 MiB per PDF. nginx allows a 52 MiB single-upload request and a 105 MiB batch request, including multipart overhead. Update both the backend policy and the nginx limits if you change the default policy.
+
+### Health endpoints
+
+`GET /health` and `GET /api/v1/health/` report process liveness. `GET /api/v1/health/ready` returns `200` when MongoDB, ChromaDB, and MiniLM are ready, or `503` while a required dependency is unavailable. Redis and the default LLM provider report separate status. By default, cloud providers are checked for configuration only. Set `LLM_METADATA_PROBES=true` to enable cached metadata checks that submit no prompts. A metadata check establishes model visibility or installation, with generation and account quota verified separately.
+
+### Provider configuration
+
+The deployment `LLM_PROVIDER` is the default for new chats and one-off queries. An explicit request provider takes precedence, followed by the saved provider for an existing chat. Choose model IDs explicitly. Existing chats keep their recorded provider.
+
+| Provider | Required settings | Example model |
+| --- | --- | --- |
+| Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL` | `gemini-3.5-flash-lite` |
+| Groq | `GROQ_API_KEY`, `GROQ_MODEL` | `openai/gpt-oss-20b` |
+| Ollama | `OLLAMA_MODEL`. Set `OLLAMA_BASE_URL` if using another address. | `llama3.1` |
+| Hugging Face | `HUGGINGFACE_API_TOKEN`, `HUGGINGFACE_MODEL`, `HUGGINGFACE_INFERENCE_PROVIDER` | Hugging Face documents `openai/gpt-oss-120b` via `cerebras`. Verify current access for your account. |
+
+The example cloud IDs are documented by their providers. Account access, pricing, and quotas depend on your account and region. The app works for account and document operations without LLM credentials. Select `LLM_PROVIDER=ollama` and install the configured model in Ollama for local generation. Compose defaults to `host.docker.internal:11434` for Ollama. On Linux, a host Ollama instance must listen on an address reachable from the backend container.
+
+`SECRET_KEY` is required. `MONGODB_URI`, `MONGODB_DB`, `CHROMA_PERSIST_DIR`, `UPLOAD_DIR`, `REDIS_URL`, `CORS_ORIGINS`, and logging or token settings are optional overrides with examples in `backend/.env.example`. Use the same embedding model for existing Chroma indexes.
+
+### Retrieval and citations
+
+The default model is `sentence-transformers/all-MiniLM-L6-v2` on CPU. It produces 384-dimensional L2-normalized vectors. Text is extracted per PDF page and split into chunks of up to 1,000 characters with a target overlap of 200. New local Chroma collections use the library's HNSW defaults with squared Euclidean distance. The default Top-K is 4 via `RETRIEVAL_K`, with per-request overrides from 1 to 20.
+
+Standard, SSE, and WebSocket queries read the last ten chat messages and rewrite a follow-up before searching. Quick queries use the submitted question and skip chat storage. The search scope is the signed-in user's Chroma collection and the stored source keys of that user's READY documents. Each evidence block contains a response-local ID such as `S1`, the original PDF filename, the one-based page number, and the retrieved passage. The assistant message stores citations only for IDs used in the validated answer. The optional `score` field on new citations contains the raw Chroma distance, where lower values indicate nearer vectors.
+
+Before subsection 1D, ordinary requests performed one search. The streaming fallback could perform a second search with the original question if the answer pipeline did not return sources. All four routes now share one search per attempt that reaches retrieval. Similarity is a ranking signal, and validating citation IDs establishes provenance for the selected passages. Neither measures whether the cited text entails the answer. Fixed-size text chunks and text-only PDF extraction can miss relevant evidence.
+
+The 1D synthetic retrieval baseline used ten warm runs on four chunks. The final 1D first-turn medians were 11.55 ms for embedding and 3.10 ms for the Chroma query. Follow-up medians were 12.37 ms and 2.64 ms. Each performed one search. The older forced fallback made two searches with median embedding and Chroma times of 27.21 ms and 6.95 ms. These timings exclude rewriting, generation, persistence, and network transport.
+
+### Streaming protocol
+
+`POST /api/v1/query/stream` sends SSE `data:` frames with JSON payloads. `/api/v1/query/ws/query` sends the same JSON events as WebSocket text frames. Send `question` and the chat ID as `chat_id`. The optional `request_id` is a UUID scoped to an existing owned chat. It is echoed in events when sent and lets a client retry a request explicitly after an interrupted connection.
+
+| Event | Fields and meaning |
+| --- | --- |
+| `start` | `mode` is `native` for an asynchronous provider stream, `buffered` for one complete provider invocation, `no_evidence` when no passages were retrieved, or `replay` when the request ID already has a completed answer. |
+| `delta` | `content` is provisional text. Native providers can emit multiple deltas. A buffered invocation can emit one. |
+| `complete` | `result` contains the authoritative `answer`, validated `sources`, `chat_id`, assistant `message_id`, and `model_used`. Render this result in place of the accumulated preview. |
+| `error` | `content` is a safe terminal error. An error can arrive before `start` if setup fails. |
+| `cancelled` | Terminal acknowledgment for WebSocket cancellation before the commit checkpoint. |
+
+HTTP Stop aborts the connection, which also prevents delivery of a cancellation frame. Navigation and account transitions cancel the active browser request. WebSocket clients can send `{"type":"cancel","request_id":"<the active UUID>"}` while a turn is running. Omit the ID when the original request omitted it. Send a new turn after the previous terminal event. Disconnecting cancels local provider consumption. How quickly remote generation stops depends on the provider.
+
+Provisional text stays in the active view. A cancelled or failed generation before the commit checkpoint saves neither message. A validated write that already started may finish after the connection closes. Standalone MongoDB cannot atomically insert both history rows. An interrupted write can therefore leave a user-only row. Retrying the same request ID repairs or replays the turn without inserting another user message, and the browser offers that retry only after an explicit click. The browser retries a pre-acceptance HTTP `401` once through the shared refresh mechanism. Accepted streams are never replayed automatically.
+
+The 1E comparison used five warm Chromium runs per version against nginx and the same deterministic provider. Post-1D → 1E medians were 766.8 → 342.6 ms to first visible text, 766.8 → 757.4 ms to the final visible answer, 220.37 → 220.21 ms to the provider's first delta, and 660.57 → 662.96 ms for provider generation. Retrieval was 39.94 → 49.64 ms with one search in each run. Citation validation was 0.07 → 0.09 ms and persistence was 4.77 → 4.96 ms. One abort sample per version closed local provider consumption in 14.63 → 5.26 ms. These are synthetic comparisons.
+
+### Document lifecycle
+
+`POST /api/v1/documents/upload` returns `201` and the READY document. The upload reader enforces the configured 50 MiB default while copying and checks the PDF signature and readability independently of the supplied MIME type. Unreadable, encrypted, and image-only PDFs get a safe error. nginx retains the 52 MiB single-request and 105 MiB batch-request limits, including multipart overhead. FastAPI may spool multipart data before the application opens its staging file.
+
+`POST /api/v1/documents/upload-multi` returns `201` when all files succeed and `207` when one or more files fail. Both responses include `succeeded`, `failed`, and one `outcomes` entry per input in request order. Each entry has `original_filename`, `document_id` when available, `status`, `success`, and optional `error_code` and `error_message`. Rejected input leaves no document record. An indexing error retains the valid PDF and its record so the owner can retry processing without uploading again.
+
+Document states are `uploading`, `processing`, `ready`, `error`, and `deleting`. Only READY documents are eligible for new retrieval. Reprocessing replaces the selected document's vectors and verifies the resulting chunk IDs before setting READY. Per-document operation locks prevent simultaneous writes in the shared upload directory and release when their process exits. An interrupted processing row can be retried. The configured embedded Chroma deployment uses a single backend service and its persistent local volume.
+
+Deletion first sets `deleting`, then verifies removal of the document's Chroma vectors and removes its stored PDF before deleting the MongoDB row. A cleanup failure returns `503` and leaves a retryable, non-retrievable record. Once deletion finishes, another request for the absent record returns `404`. Saved assistant messages retain their historical citations. If an upload connection is lost before a response, check the document list for its outcome before uploading again.
+
+### Testing
+
+Install the backend development dependencies with `pip install -r backend/requirements.txt -r backend/requirements-dev.txt`. Run `pytest` from `backend`. For live tests, set `BACKEND_URL` and `DOCMIND_AUTH_TEST_URL` to a disposable backend connected to test-only MongoDB, upload, and Chroma storage. Set `DOCMIND_RAG_TEST_MONGODB_URI` to a disposable MongoDB server for the citation persistence and transport tests. Those tests use a unique database, synthetic PDFs, and a deterministic provider. Run `npm run typecheck`, `npm run lint`, and `npm run build` from `frontend`. For browser tests, install Chromium with `npx playwright install chromium` and run `npm run test:e2e` against the disposable stack.
 
 ## Project Structure
 
@@ -263,10 +297,7 @@ pdf-rag-chatbot/
 │   ├── package.json
 │   ├── vite.config.ts
 │   └── tailwind.config.cjs
-├── pdf-chatbot/             # Original Streamlit app
-│   ├── src/                 # Original RAG modules
-│   └── app.py               # Streamlit UI
-└── FULLSTACK_REQUIREMENTS.md # Full project spec
+└── docker-compose.yml         # MongoDB + Redis + backend + frontend
 ```
 
 ---
@@ -299,16 +330,16 @@ pdf-rag-chatbot/
 - [x] Custom hooks (useAuth, useChats, useMessages, useDocuments)
 - [x] Theme support (light/dark/system mode)
 
-### Phase 3: Integration & Polish
-- [ ] Connect frontend to backend
-- [ ] Fix CORS, auth flow, token refresh
-- [ ] Error boundaries and loading states
-- [ ] Performance optimization
+### Phase 3: Integration & Polish (Done)
+- [x] Connect frontend to backend
+- [x] Fix CORS, auth flow, token refresh
+- [x] Error boundaries and loading states
+- [x] Performance optimization (code splitting, LLM provider caching, real streaming)
 
-### Phase 4: Deployment
-- [ ] docker-compose.yml (MongoDB + Redis + Backend + Frontend)
-- [ ] E2E testing with Playwright
-- [ ] CI/CD pipeline (GitHub Actions)
+### Phase 4: Deployment (In Progress)
+- [x] docker-compose.yml (MongoDB + Redis + Backend + Frontend)
+- [x] E2E testing with Playwright
+- [x] CI/CD pipeline (GitHub Actions)
 - [ ] Production deployment
 
 ---

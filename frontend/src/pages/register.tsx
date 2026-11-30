@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuth } from '@/contexts/auth-context';
-import { authService } from '@/services/api';
+import { getAuthErrorMessage } from '@/services/api';
 import { registerSchema, RegisterFormData } from '@/lib/validators';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,7 +13,7 @@ import toast from 'react-hot-toast';
 
 export function RegisterPage() {
   const [isLoading, setIsLoading] = useState(false);
-  const { login } = useAuth();
+  const { registerAccount } = useAuth();
   const navigate = useNavigate();
 
   const {
@@ -27,13 +27,11 @@ export function RegisterPage() {
   const onSubmit = async (data: RegisterFormData) => {
     setIsLoading(true);
     try {
-      const tokens = await authService.register(data);
-      const user = await authService.getMe();
-      login(tokens, user);
+      await registerAccount({ ...data, full_name: data.full_name || undefined });
       toast.success('Account created successfully');
       navigate('/chat');
-    } catch (err: any) {
-      toast.error(err.response?.data?.detail || 'Registration failed');
+    } catch (error) {
+      toast.error(getAuthErrorMessage(error, 'Registration failed. Please try again.'));
     } finally {
       setIsLoading(false);
     }

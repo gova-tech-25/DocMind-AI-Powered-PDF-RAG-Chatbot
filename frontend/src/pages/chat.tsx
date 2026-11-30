@@ -6,43 +6,58 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Spinner } from '@/components/ui/spinner';
 import { Badge } from '@/components/ui/badge';
+import type { Source } from '@/types';
 import { Send, Square, Plus, FileText } from 'lucide-react';
 import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
+function Answer({ text, sources, provisional = false }: { text: string; sources?: Source[]; provisional?: boolean }) {
+  return (
+    <>
+      {provisional && <p className="mb-1 text-xs opacity-70">Generating - provisional text</p>}
+      <div className="prose prose-sm dark:prose-invert max-w-none">
+        <ReactMarkdown remarkPlugins={[remarkGfm]} disallowedElements={provisional ? ['img', 'a'] : undefined} unwrapDisallowed>
+          {text}
+        </ReactMarkdown>
+      </div>
+      {!!sources?.length && (
+        <div className="mt-2 pt-2 border-t border-border/50">
+          <p className="text-xs font-medium mb-1 opacity-70" title="Saved citations can refer to PDFs that have since been deleted.">Sources:</p>
+          <div className="flex flex-wrap gap-1">
+            {sources.map((source, i) => (
+              <Badge key={source.source_id ?? i} variant="outline" className="text-xs" title={source.excerpt || undefined}>
+                {source.source_id && ('[' + source.source_id + '] ')}{source.file} p.{source.page}
+              </Badge>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function ChatPage() {
   const { chatId } = useParams();
   const navigate = useNavigate();
   const { createChat } = useChats();
-  const { messages, sendMessage, isStreaming, streamedContent } = useMessages(chatId || null);
+  const { messages, sendMessage, stream, stopStreaming, retryStream, error, refetch } = useMessages(chatId || null);
+  const isStreaming = stream?.status === 'streaming';
+  const streamedContent = isStreaming ? stream.text : '';
+  const completed = stream?.status === 'complete' &&
+    !messages.some((message) => message.id === stream.result.message_id) ? stream.result : null;
   const [input, setInput] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, streamedContent]);
+  }, [messages, streamedContent, completed]);
 
-  const handleSend = async () => {
-    if (!input.trim() || isStreaming) return;
-
-    let activeChatId = chatId;
-
-    if (!activeChatId) {
-      const newChat = await createChat.mutateAsync({ title: input.slice(0, 50) });
-      activeChatId = newChat.id;
-      navigate(`/chat/${activeChatId}`, { replace: true });
-    }
-
-    const message = input;
+  const handleSend = () => {
+    if (!chatId || !input.trim() || isStreaming) return;
+    sendMessage(input);
     setInput('');
-
-    try {
-      await sendMessage.mutateAsync({ message });
-    } catch (err) {
-      console.error('Failed to send message:', err);
-    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -77,7 +92,17 @@ export function ChatPage() {
       ) : (
         <>
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            {messages.map((msg: any) => (
+            {error ? (
+              <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-center">
+                <p className="text-sm text-destructive">
+                  Failed to load messages. Please try again.
+                </p>
+                <Button variant="outline" size="sm" className="mt-2" onClick={() => refetch()}>
+                  Retry
+                </Button>
+              </div>
+            ) : (
+              messages.map((msg) => (
               <div
                 key={msg.id}
                 className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
@@ -90,39 +115,20 @@ export function ChatPage() {
                   }`}
                 >
                   {msg.role === 'assistant' ? (
-                    <div className="prose prose-sm dark:prose-invert max-w-none">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {msg.content}
-                      </ReactMarkdown>
-                    </div>
+                    <Answer text={msg.content} sources={msg.sources} />
                   ) : (
                     <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
                   )}
 
-                  {msg.sources && msg.sources.length > 0 && (
-                    <div className="mt-2 pt-2 border-t border-border/50">
-                      <p className="text-xs font-medium mb-1 opacity-70">Sources:</p>
-                      <div className="flex flex-wrap gap-1">
-                        {msg.sources.map((source: any, i: number) => (
-                          <Badge key={i} variant="outline" className="text-xs">
-                            {source.file} p.{source.page}
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               </div>
-            ))}
+              ))
+            )}
 
             {isStreaming && streamedContent && (
               <div className="flex justify-start">
                 <div className="max-w-[80%] rounded-lg px-4 py-3 bg-secondary">
-                  <div className="prose prose-sm dark:prose-invert max-w-none">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                      {streamedContent}
-                    </ReactMarkdown>
-                  </div>
+                  <Answer text={streamedContent} provisional />
                 </div>
               </div>
             )}
@@ -132,6 +138,19 @@ export function ChatPage() {
                 <div className="rounded-lg px-4 py-3 bg-secondary">
                   <Spinner size={16} />
                 </div>
+              </div>
+            )}
+
+            {completed && (
+              <div className="max-w-[80%] rounded-lg px-4 py-3 bg-secondary">
+                <Answer text={completed.answer} sources={completed.sources} />
+              </div>
+            )}
+            {stream?.status === 'cancelled' && <p role="status" className="text-sm">Generation stopped.</p>}
+            {stream?.status === 'failed' && (
+              <div role="alert" className="text-sm text-destructive">
+                <p>{stream.error}</p>
+                <Button variant="outline" size="sm" onClick={retryStream}>Retry answer</Button>
               </div>
             )}
 
@@ -151,8 +170,9 @@ export function ChatPage() {
               />
               <Button
                 size="icon"
-                onClick={isStreaming ? undefined : handleSend}
-                disabled={!input.trim() || isStreaming}
+                aria-label={isStreaming ? 'Stop streaming' : 'Send message'}
+                onClick={isStreaming ? stopStreaming : handleSend}
+                disabled={!isStreaming && !input.trim()}
               >
                 {isStreaming ? <Square size={18} /> : <Send size={18} />}
               </Button>

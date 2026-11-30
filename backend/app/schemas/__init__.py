@@ -7,11 +7,8 @@ from app.schemas.auth import (
     MessageResponse,
     RefreshRequest,
     Token,
-    TokenPayload,
-    UserBase,
     UserCreate,
     UserResponse,
-    UserUpdate,
 )
 from app.schemas.chat import (
     ChatSessionBase,
@@ -20,20 +17,15 @@ from app.schemas.chat import (
     ChatSessionResponse,
     ChatSessionUpdate,
     ChatWithMessagesResponse,
-    MessageBase,
-    MessageCreate,
     MessageResponse,
-    SourceCitationBase,
     SourceCitationResponse,
 )
 from app.schemas.document import (
-    DocumentBase,
-    DocumentCreate,
+    DocumentBatchItem,
+    DocumentBatchResponse,
     DocumentListResponse,
     DocumentResponse,
     DocumentStatus,
-    DocumentUpdate,
-    DocumentUploadResponse,
     ReprocessResponse,
 )
 from app.schemas.health import HealthResponse, ReadinessResponse
@@ -41,12 +33,9 @@ from app.schemas.query import QueryRequest, QueryResponse, StreamEvent
 
 __all__ = [
     # Auth
-    "UserBase",
     "UserCreate",
-    "UserUpdate",
     "UserResponse",
     "Token",
-    "TokenPayload",
     "LoginRequest",
     "RefreshRequest",
     "MessageResponse",
@@ -57,19 +46,14 @@ __all__ = [
     "ChatSessionResponse",
     "ChatSessionListResponse",
     "ChatWithMessagesResponse",
-    "MessageBase",
-    "MessageCreate",
     "MessageResponse",
-    "SourceCitationBase",
     "SourceCitationResponse",
     # Document
-    "DocumentBase",
-    "DocumentCreate",
-    "DocumentUpdate",
     "DocumentResponse",
+    "DocumentBatchItem",
+    "DocumentBatchResponse",
     "DocumentListResponse",
     "DocumentStatus",
-    "DocumentUploadResponse",
     "ReprocessResponse",
     # Query
     "QueryRequest",

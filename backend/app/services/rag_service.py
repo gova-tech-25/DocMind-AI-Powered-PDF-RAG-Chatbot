@@ -2,76 +2,59 @@
 
 from __future__ import annotations
 
-import os
+import json
+from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
-from typing import List, Optional, Tuple
+from threading import Lock
+from typing import List, Optional, Tuple, TYPE_CHECKING
 
-from langchain_classic.embeddings import HuggingFaceEmbeddings
-from langchain_classic.memory import ConversationBufferMemory
-from langchain_classic.prompts import PromptTemplate
-from langchain_classic.schema import Document
-from langchain_classic.text_splitter import RecursiveCharacterTextSplitter
-from langchain_classic.vectorstores import Chroma
+from chromadb.errors import NotFoundError
+from langchain_community.vectorstores.chroma import Chroma
+from langchain_core.documents import Document
 from PyPDF2 import PdfReader
 
 from app.config import get_settings
+from app.core.exceptions import DocumentFailure
 from app.database import get_chroma_client, get_user_collection_name
+from app.models import SourceCitation
 from app.utils.logging import get_logger
+
+if TYPE_CHECKING:
+    from chromadb.api.models.Collection import Collection
+    from langchain_huggingface import HuggingFaceEmbeddings
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+    from app.services.document_service import RetrievalDocument
 
 logger = get_logger(__name__)
 
 _settings = get_settings()
 
-# Prompt templates (from src/prompts.py)
-SYSTEM_PROMPT = """You are a helpful AI assistant that answers questions exclusively based on the content of uploaded PDF documents.
-
-Rules you must always follow:
-1. Answer ONLY using the retrieved document context provided below. Do not use any outside knowledge.
-2. If the answer cannot be found in the retrieved context, respond with exactly this phrase: "I couldn't find that information in the uploaded documents."
-3. Never fabricate, infer, or hallucinate facts, statistics, names, or citations.
-4. Always reference the specific source file and page number when you use information from the documents.
-5. Be concise, precise, and structured. Use bullet points or numbered lists where they improve clarity."""
-
-CONDENSE_QUESTION_TEMPLATE = """Given the following conversation and a follow-up question, \
-rephrase the follow-up question to be a standalone question, in its original language.
-
-Chat History:
-{chat_history}
-
-Follow-Up Input: {question}
-
-Standalone question:"""
-
-CONDENSE_QUESTION_PROMPT = PromptTemplate.from_template(CONDENSE_QUESTION_TEMPLATE)
-
-QA_TEMPLATE = """{system_prompt}
-
-Retrieved context:
-{context}
-
-Question: {question}
-
-Answer (citing source file and page number):"""
-
-QA_PROMPT = PromptTemplate.from_template(QA_TEMPLATE)
-
-
 # Embeddings (from src/embeddings.py)
 _embeddings_instance: Optional[HuggingFaceEmbeddings] = None
+_embeddings_lock = Lock()
+
+
+def embeddings_ready() -> bool:
+    return _embeddings_instance is not None
 
 
 def get_embeddings() -> HuggingFaceEmbeddings:
     """Get or create the HuggingFace embedding model (singleton)."""
     global _embeddings_instance
 
-    if _embeddings_instance is None:
-        logger.info("Loading embedding model: {}", _settings.embedding_model)
-        _embeddings_instance = HuggingFaceEmbeddings(
-            model_name=_settings.embedding_model,
-            model_kwargs={"device": "cpu"},
-            encode_kwargs={"normalize_embeddings": True},
-        )
-        logger.info("Embedding model loaded successfully.")
+    with _embeddings_lock:
+        if _embeddings_instance is None:
+            from langchain_huggingface import HuggingFaceEmbeddings
+
+            logger.info("Loading the configured CPU embedding model")
+            _embeddings_instance = HuggingFaceEmbeddings(
+                model_name=_settings.embedding_model,
+                model_kwargs={"device": "cpu"},
+                encode_kwargs={"normalize_embeddings": True},
+            )
+            logger.info("Embedding model loaded successfully.")
     return _embeddings_instance
 
 
@@ -79,8 +62,10 @@ def get_embeddings() -> HuggingFaceEmbeddings:
 def get_splitter(
     chunk_size: int = 1000,
     chunk_overlap: int = 200,
-) -> RecursiveCharacterTextSplitter:
+) -> "RecursiveCharacterTextSplitter":
     """Create a RecursiveCharacterTextSplitter with standard parameters."""
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+
     return RecursiveCharacterTextSplitter(
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
@@ -97,37 +82,42 @@ def split_documents(documents: List[Document]) -> List[Document]:
 
 
 # Loader (from src/loader.py)
-def load_pdf(file_path: Path) -> List[Document]:
-    """Extract text and metadata from a single PDF file."""
+def read_pdf_pages(file_path: Path) -> tuple[list[Document], int]:
+    """Extract readable pages and the original page count in one PDF pass."""
     try:
-        reader = PdfReader(str(file_path))
-    except Exception as exc:
-        raise ValueError(
-            f"Failed to parse '{file_path.name}'. "
-            f"The file may be corrupted or password-protected."
-        ) from exc
+        with file_path.open("rb") as source:
+            signature = source.read(5)
+            if not signature:
+                raise DocumentFailure("empty_pdf")
+            if signature != b"%PDF-":
+                raise DocumentFailure("invalid_pdf")
+            source.seek(0)
+            reader = PdfReader(source)
+            if reader.is_encrypted:
+                raise DocumentFailure("encrypted_pdf")
+            page_count = len(reader.pages)
+            documents = []
+            for index, page in enumerate(reader.pages):
+                text = page.extract_text()
+                if text and text.strip():
+                    documents.append(Document(
+                        page_content=text.strip(),
+                        metadata={"source": file_path.name, "page": index},
+                    ))
+    except DocumentFailure:
+        raise
+    except FileNotFoundError:
+        raise DocumentFailure("missing_pdf") from None
+    except OSError:
+        raise DocumentFailure("upload_failed") from None
+    except Exception:
+        raise DocumentFailure("invalid_pdf") from None
+    return documents, page_count
 
-    if reader.is_encrypted:
-        raise ValueError(
-            f"Failed to parse '{file_path.name}'. "
-            f"The file may be corrupted or password-protected."
-        )
 
-    documents: List[Document] = []
-    for page_num, page in enumerate(reader.pages):
-        text = page.extract_text()
-        if text and text.strip():
-            doc = Document(
-                page_content=text.strip(),
-                metadata={"source": file_path.name, "page": page_num},
-            )
-            documents.append(doc)
-
-    logger.info(
-        "Loaded %s — %d pages extracted.",
-        file_path.name,
-        len(documents),
-    )
+def load_pdf(file_path: Path) -> list[Document]:
+    """Extract text and zero-based page metadata from a PDF."""
+    documents, _ = read_pdf_pages(file_path)
     return documents
 
 
@@ -147,54 +137,104 @@ def load_pdfs(file_paths: List[Path]) -> Tuple[List[Document], List[str]]:
     return all_docs, errors
 
 
-# Retriever (from src/retriever.py)
-def get_retriever(vectorstore: Chroma, k: Optional[int] = None):
-    """Configure the vector store as a similarity retriever."""
-    if k is None:
-        k = _settings.retrieval_k
-    return vectorstore.as_retriever(
-        search_type="similarity",
-        search_kwargs={"k": k},
-    )
+class EvidenceUnavailable(RuntimeError):
+    """The vector store or embedding model could not serve a search."""
 
 
-def retrieve_documents(
-    vectorstore: Chroma, query: str, k: Optional[int] = None
-) -> Tuple[List[Document], str]:
-    """Retrieve relevant documents for a query."""
-    retriever = get_retriever(vectorstore, k)
-    docs = retriever.get_relevant_documents(query)
+@dataclass(frozen=True)
+class Evidence:
+    source_id: str
+    chunk_id: str
+    document_id: str
+    filename: str
+    page: int
+    text: str
+    rank: int
+    distance: float | None
 
-    if not docs:
-        logger.info("No relevant documents found for query.")
-        return [], ""
-
-    context_parts: List[str] = []
-    for i, doc in enumerate(docs):
-        source = doc.metadata.get("source", "unknown")
-        page = doc.metadata.get("page", "unknown")
-        context_parts.append(
-            f"[Source: {source}, Page: {int(page) + 1}]\n{doc.page_content}"
+    def citation(self) -> SourceCitation:
+        return SourceCitation(
+            source_id=self.source_id,
+            chunk_id=self.chunk_id,
+            document_id=self.document_id,
+            file=self.filename,
+            page=self.page,
+            rank=self.rank,
+            score=self.distance,
+            excerpt=" ".join(self.text.split())[:300] or None,
         )
 
-    context = "\n\n".join(context_parts)
-    logger.info("Retrieved %d documents for query.", len(docs))
-    return docs, context
+
+def get_user_collection(user_id: str) -> Collection | None:
+    """Open the existing per-user Chroma collection without creating one."""
+    try:
+        return get_chroma_client().get_collection(get_user_collection_name(user_id))
+    except NotFoundError:
+        return None
+    except Exception as exc:
+        logger.warning("Could not open the search collection ({})", type(exc).__name__)
+        raise EvidenceUnavailable("Document search is temporarily unavailable.") from None
 
 
-# Memory (from src/memory.py)
-def get_memory() -> ConversationBufferMemory:
-    """Create a ConversationBufferMemory instance."""
-    return ConversationBufferMemory(
-        return_messages=True,
-        memory_key="chat_history",
-        output_key="answer",
+def retrieve_evidence(
+    collection: Collection,
+    question: str,
+    ready_documents: dict[str, RetrievalDocument],
+    k: int,
+) -> list[Evidence]:
+    """Read Chroma IDs, distances and passages in one ranked similarity query."""
+    if not ready_documents:
+        return []
+
+    try:
+        vector = get_embeddings().embed_query(question)
+        matches = collection.query(
+            query_embeddings=[vector],
+            n_results=k,
+            where={"source": {"$in": list(ready_documents)}},
+            include=["documents", "metadatas", "distances"],
+        )
+    except Exception as exc:
+        logger.warning("Document search failed ({})", type(exc).__name__)
+        raise EvidenceUnavailable("Document search is temporarily unavailable.") from None
+
+    evidence = []
+    hits = zip(matches["ids"][0], matches["documents"][0], matches["metadatas"][0], matches["distances"][0])
+    for rank, (chunk_id, text, metadata, distance) in enumerate(hits, start=1):
+        metadata = metadata or {}
+        doc = ready_documents.get(metadata.get("source"))
+        if not doc or not text or not text.strip():
+            continue
+        try:
+            page = int(metadata["page"]) + 1
+            filename = SourceCitation.filename_only(doc.original_filename)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if page < 1:
+            continue
+
+        evidence.append(Evidence(
+            source_id=f"S{len(evidence) + 1}",
+            chunk_id=chunk_id,
+            document_id=str(doc.id),
+            filename=filename,
+            page=page,
+            text=text,
+            rank=rank,
+            distance=float(distance) if distance is not None and isfinite(distance) else None,
+        ))
+    return evidence
+
+
+def build_evidence_context(evidence: list[Evidence]) -> str:
+    """Encode free-form values so PDF text cannot create a new evidence block."""
+    return "\n\n".join(
+        f"Source ID: {item.source_id}\n"
+        f"Document: {json.dumps(item.filename, ensure_ascii=False)}\n"
+        f"Page: {item.page}\n"
+        f"Content: {json.dumps(item.text, ensure_ascii=False)}"
+        for item in evidence
     )
-
-
-def clear_memory(memory: ConversationBufferMemory) -> None:
-    """Clear all conversation history from the memory buffer."""
-    memory.clear()
 
 
 # Vector store operations (from src/vectordb.py)
@@ -234,7 +274,7 @@ def load_user_vectorstore(
 
     try:
         client.get_collection(collection_name)
-    except ValueError:
+    except Exception:  # ponytail: chromadb 1.x raises NotFoundError, older versions ValueError
         logger.warning("Collection '%s' does not exist for user %s.", collection_name, user_id)
         return None
 
@@ -261,7 +301,7 @@ def delete_user_vectorstore(user_id: str) -> None:
     try:
         client.delete_collection(collection_name)
         logger.info("Deleted vectorstore for user %s.", user_id)
-    except ValueError:
+    except Exception:  # ponytail: same NotFoundError-vs-ValueError drift as above
         logger.warning("Vectorstore for user %s not found.", user_id)
 
 

@@ -1,6 +1,7 @@
-FROM python:3.10-slim
+FROM python:3.13-slim-bookworm
 
 WORKDIR /app
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HF_HOME=/app/model-cache
 
 # Install system dependencies
 RUN apt-get update && \
@@ -11,11 +12,13 @@ RUN apt-get update && \
         && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements and install Python dependencies
-COPY requirements.txt .
-RUN pip install --no-cache-dir --user -r requirements.txt
+COPY requirements.txt constraints.txt ./
+# The app embeds on CPU. Install the CPU wheel before resolving the app stack.
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0'
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Create application directory
-RUN mkdir -p /app/uploads /app/vectorstore /app/logs
+RUN mkdir -p /app/uploads /app/vectorstore /app/logs /app/model-cache
 
 # Copy application source code
 COPY app /app/app
@@ -25,7 +28,7 @@ RUN chown -R root:root /app
 
 # Create non-root user
 RUN useradd -m -u 1000 appuser && \
-    chown -R appuser:appuser /app/uploads /app/vectorstore /app/logs
+    chown -R appuser:appuser /app/uploads /app/vectorstore /app/logs /app/model-cache
 
 # Switch to non-root user
 USER appuser
@@ -34,8 +37,8 @@ USER appuser
 EXPOSE 8000
 
 # Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import requests; requests.get('http://localhost:8000/api/v1/health/ready')" || exit 1
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
 
 # Run the application
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--log-level", "info"]

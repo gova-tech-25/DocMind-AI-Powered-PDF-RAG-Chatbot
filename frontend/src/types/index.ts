@@ -39,6 +39,7 @@ export interface ChatSession {
   created_at: string;
   updated_at: string;
   llm_provider: string;
+  system_prompt?: string | null;
 }
 
 export interface ChatMessage {
@@ -54,25 +55,42 @@ export interface ChatMessage {
 export interface Source {
   file: string;
   page: number;
+  source_id?: string | null;
+  document_id?: string | null;
+  rank?: number | null;
   chunk_id?: string;
   score?: number;
+  excerpt?: string;
 }
 
 export interface DocumentMeta {
   id: string;
   user_id: string;
-  filename: string;
   original_filename: string;
   file_size: number;
   page_count: number;
   chunk_count: number;
   mime_type: string;
-  storage_path: string;
-  vectorstore_collection: string;
-  status: 'uploading' | 'processing' | 'ready' | 'error';
+  status: 'uploading' | 'processing' | 'ready' | 'error' | 'deleting';
+  error_code?: string | null;
   error_message: string | null;
   created_at: string;
   processed_at: string | null;
+}
+
+export interface DocumentUploadOutcome {
+  original_filename: string;
+  document_id?: string | null;
+  status: DocumentMeta['status'] | 'rejected';
+  success: boolean;
+  error_code?: string | null;
+  error_message?: string | null;
+}
+
+export interface DocumentBatchResponse {
+  outcomes: DocumentUploadOutcome[];
+  succeeded: number;
+  failed: number;
 }
 
 export interface QueryRequest {
@@ -89,16 +107,15 @@ export interface QueryResponse {
   chat_id?: string;
   tokens_used?: number;
   model_used?: string;
+  message_id?: string;
 }
 
-export interface StreamEvent {
-  type: string;
-  content?: string;
-  sources?: Source[];
-  chat_id?: string;
-  done: boolean;
-  error?: string;
-}
+export type StreamEvent = { request_id: string } & (
+  | { type: 'start'; mode: 'native' | 'buffered' | 'no_evidence' | 'replay' }
+  | { type: 'delta' | 'error'; content: string }
+  | { type: 'complete'; result: QueryResponse & { message_id: string } }
+  | { type: 'cancelled' }
+);
 
 export interface HealthStatus {
   status: string;

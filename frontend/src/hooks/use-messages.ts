@@ -1,104 +1,110 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { chatService } from '@/services/api';
-import { StreamEvent } from '@/types';
-import { useState, useCallback, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '@/contexts/auth-context';
+import { consumeQueryStream } from '@/lib/query-stream';
+import { apiClient, chatService } from '@/services/api';
+import type { QueryResponse } from '@/types';
+
+type Attempt = { requestId: string; question: string; chatId: string; sessionId: string };
+type StreamState = Attempt & (
+  | { status: 'streaming'; text: string }
+  | { status: 'complete'; result: QueryResponse }
+  | { status: 'cancelled' }
+  | { status: 'failed'; error: string }
+);
 
 export function useMessages(chatId: string | null) {
   const queryClient = useQueryClient();
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [streamedContent, setStreamedContent] = useState('');
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const { user } = useAuth();
+  const sessionId = user ? apiClient.getSessionId() : null;
+  const [state, setState] = useState<StreamState | null>(null);
+  const active = useRef<{ attempt: Attempt; controller: AbortController } | null>(null);
+
+  useEffect(() => () => {
+    const pending = active.current;
+    if (pending?.attempt.chatId === chatId && pending.attempt.sessionId === sessionId) {
+      active.current = null;
+      pending.controller.abort();
+    }
+  }, [chatId, sessionId]);
 
   const messages = useQuery({
     queryKey: ['messages', chatId],
     queryFn: () => chatService.getChatWithMessages(chatId!),
-    enabled: !!chatId,
+    enabled: !!chatId && !!sessionId,
   });
 
-  const sendMessage = useMutation({
-    mutationFn: async ({ message, llmProvider }: { message: string; llmProvider?: string }) => {
-      if (!chatId) throw new Error('No chat ID');
+  async function run(attempt: Attempt) {
+    if (active.current || apiClient.getSessionId() !== attempt.sessionId) return;
+    const controller = new AbortController();
+    const pending = { attempt, controller };
+    active.current = pending;
+    setState({ ...attempt, status: 'streaming', text: '' });
+    let provisional = '';
+    let paint: number | undefined;
 
-      setIsStreaming(true);
-      setStreamedContent('');
-
-      try {
-        const token = localStorage.getItem('access_token');
-        const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1'}/query/stream`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            question: message,
-            chat_id: chatId,
-            llm_provider: llmProvider,
-          }),
-        });
-
-        if (!response.ok) throw new Error('Stream failed');
-
-        const reader = response.body?.getReader();
-        const decoder = new TextDecoder();
-        let fullContent = '';
-        let sources: StreamEvent['sources'] = [];
-
-        if (reader) {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-
-            const chunk = decoder.decode(value);
-            const lines = chunk.split('\n');
-
-            for (const line of lines) {
-              if (line.startsWith('data: ')) {
-                try {
-                  const event: StreamEvent = JSON.parse(line.slice(6));
-                  if (event.type === 'token' && event.content) {
-                    fullContent += event.content;
-                    setStreamedContent(fullContent);
-                  }
-                  if (event.type === 'sources' && event.sources) {
-                    sources = event.sources;
-                  }
-                  if (event.done) break;
-                } catch {
-                  // Skip malformed JSON
-                }
-              }
-            }
-          }
-        }
-
-        return {
-          answer: fullContent,
-          sources,
-          chat_id: chatId,
-        };
-      } finally {
-        setIsStreaming(false);
+    const isCurrent = () => active.current === pending &&
+      apiClient.getSessionId() === attempt.sessionId && !controller.signal.aborted;
+    const clearPaint = () => window.clearTimeout(paint);
+    try {
+      const response = await chatService.streamMessage(attempt.chatId, attempt.question, attempt.requestId, controller.signal);
+      if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
+        void response.body?.cancel().catch(() => undefined);
+        throw new Error('The server could not start a response.');
       }
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['messages', chatId] });
-      queryClient.invalidateQueries({ queryKey: ['chats'] });
-    },
-  });
 
-  const stopStreaming = useCallback(() => {
-    abortControllerRef.current?.abort();
-    setIsStreaming(false);
-  }, []);
+      await consumeQueryStream(response.body, attempt.requestId, controller.signal, (event) => {
+        if (!isCurrent()) return;
+        if (event.type === 'delta') {
+          provisional += event.content;
+          paint ??= window.setTimeout(() => {
+            paint = undefined;
+            if (isCurrent()) setState({ ...attempt, status: 'streaming', text: provisional });
+          }, 40);
+        } else if (event.type === 'complete') {
+          clearPaint();
+          setState({ ...attempt, status: 'complete', result: event.result });
+          void queryClient.invalidateQueries({ queryKey: ['messages', attempt.chatId] });
+          void queryClient.invalidateQueries({ queryKey: ['chats'] });
+        } else if (event.type === 'error') {
+          clearPaint();
+          setState({ ...attempt, status: 'failed', error: event.content });
+        } else if (event.type === 'cancelled') {
+          clearPaint();
+          setState({ ...attempt, status: 'cancelled' });
+        }
+      });
+    } catch (error) {
+      if (isCurrent()) {
+        setState({ ...attempt, status: 'failed', error: error instanceof Error ? error.message : 'The response failed.' });
+      }
+    } finally {
+      clearPaint();
+      if (active.current === pending) active.current = null;
+    }
+  }
+
+  const stream = state?.chatId === chatId && state?.sessionId === sessionId ? state : null;
 
   return {
     messages: messages.data?.messages ?? [],
-    isLoading: messages.isLoading,
     error: messages.error,
-    sendMessage,
-    isStreaming,
-    streamedContent,
-    stopStreaming,
+    refetch: messages.refetch,
+    stream,
+    sendMessage(question: string) {
+      if (chatId && sessionId) {
+        void run({ chatId, sessionId, question, requestId: crypto.randomUUID() });
+      }
+    },
+    retryStream() {
+      if (stream?.status === 'failed') void run(stream);
+    },
+    stopStreaming() {
+      const pending = active.current;
+      if (!pending || pending.attempt.chatId !== chatId || pending.attempt.sessionId !== sessionId) return;
+      active.current = null;
+      pending.controller.abort();
+      setState({ ...pending.attempt, status: 'cancelled' });
+    },
   };
 }

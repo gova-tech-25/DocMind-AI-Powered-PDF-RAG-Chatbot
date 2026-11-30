@@ -5,7 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+
+BCRYPT_PASSWORD_MAX_BYTES = 72
 
 
 class UserBase(BaseModel):
@@ -18,15 +21,14 @@ class UserBase(BaseModel):
 class UserCreate(UserBase):
     """User registration schema."""
 
-    password: str = Field(..., min_length=8, max_length=128)
+    password: str = Field(..., min_length=8, max_length=BCRYPT_PASSWORD_MAX_BYTES)
 
-
-class UserUpdate(BaseModel):
-    """User update schema."""
-
-    full_name: Optional[str] = None
-    default_llm_provider: Optional[str] = None
-    retrieval_k: Optional[int] = Field(None, ge=1, le=20)
+    @field_validator("password")
+    @classmethod
+    def _check_password_bytes(cls, password: str) -> str:
+        if len(password.encode("utf-8")) > BCRYPT_PASSWORD_MAX_BYTES:
+            raise ValueError("Password must be at most 72 bytes in UTF-8")
+        return password
 
 
 class UserResponse(UserBase):
@@ -36,12 +38,27 @@ class UserResponse(UserBase):
     is_active: bool
     is_superuser: bool
     created_at: datetime
+    updated_at: datetime
     last_login: Optional[datetime] = None
     default_llm_provider: str
     retrieval_k: int
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
+
+    @classmethod
+    def from_doc(cls, user) -> "UserResponse":
+        return cls(
+            id=str(user.id),
+            email=user.email,
+            full_name=user.full_name,
+            is_active=user.is_active,
+            is_superuser=user.is_superuser,
+            created_at=user.created_at,
+            updated_at=user.updated_at,
+            last_login=user.last_login,
+            default_llm_provider=user.default_llm_provider,
+            retrieval_k=user.retrieval_k,
+        )
 
 
 class Token(BaseModel):
@@ -52,19 +69,11 @@ class Token(BaseModel):
     token_type: str = "bearer"
 
 
-class TokenPayload(BaseModel):
-    """JWT token payload."""
-
-    sub: str
-    exp: int
-    type: str = "access"
-
-
 class LoginRequest(BaseModel):
     """Login request schema."""
 
     email: EmailStr
-    password: str
+    password: str = Field(..., min_length=1)
     remember_me: bool = False
 
 

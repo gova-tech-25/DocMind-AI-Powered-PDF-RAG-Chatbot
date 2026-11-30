@@ -22,23 +22,6 @@ class NotFoundException(AppException):
         )
 
 
-class ValidationException(AppException):
-    """Validation error."""
-
-    def __init__(self, detail: str):
-        super().__init__(detail=detail, status_code=status.HTTP_422_UNPROCESSABLE_ENTITY)
-
-
-class UnauthorizedException(AppException):
-    """Unauthorized access."""
-
-    def __init__(self, detail: str = "Unauthorized"):
-        super().__init__(
-            detail=detail,
-            status_code=status.HTTP_401_UNAUTHORIZED,
-        )
-
-
 class ForbiddenException(AppException):
     """Forbidden access."""
 
@@ -49,25 +32,31 @@ class ForbiddenException(AppException):
         )
 
 
-class ConflictException(AppException):
-    """Resource conflict."""
+DOCUMENT_ERRORS = {
+    "invalid_filename": (400, "Choose a PDF with a valid filename and no directory separators."),
+    "invalid_extension": (400, "Only .pdf files are supported."),
+    "file_too_large": (413, "The PDF exceeds the configured per-file upload limit."),
+    "empty_pdf": (422, "The PDF is empty. Choose a PDF with at least one page."),
+    "invalid_pdf": (422, "The file is not a readable PDF. Export a fresh copy and try again."),
+    "missing_pdf": (422, "The stored PDF is missing. Upload a new copy to make it searchable again."),
+    "encrypted_pdf": (422, "Password-protected PDFs are unsupported. Upload an unlocked copy."),
+    "no_extractable_text": (422, "This PDF has no extractable text. Upload a PDF with selectable text."),
+    "upload_failed": (503, "The upload could not be saved. Try again."),
+    "storage_unconfirmed": (503, "The upload could not be confirmed. Check your document list before uploading again."),
+    "indexing_failed": (503, "Document indexing failed. Retry processing from your document list."),
+    "cleanup_failed": (503, "Document cleanup is incomplete. Retry deletion from your document list."),
+    "operation_active": (409, "Another operation is running for this document. Try again shortly."),
+    "deletion_pending": (409, "This document is pending deletion. Retry deletion to finish cleanup."),
+    "document_not_found": (404, "Document not found."),
+}
 
-    def __init__(self, detail: str):
-        super().__init__(detail=detail, status_code=status.HTTP_409_CONFLICT)
 
+class DocumentFailure(ValueError):
+    """An error that can be reported without exposing storage or provider details."""
 
-class ProcessingException(AppException):
-    """Document processing error."""
-
-    def __init__(self, detail: str):
-        super().__init__(detail=detail, status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-
-class LLMProviderException(AppException):
-    """LLM provider error."""
-
-    def __init__(self, provider: str, detail: str):
-        super().__init__(
-            detail=f"{provider}: {detail}",
-            status_code=status.HTTP_502_BAD_GATEWAY,
-        )
+    def __init__(self, code: str, *, document_id: str | None = None, state: str | None = None):
+        self.code = code
+        self.status_code, self.message = DOCUMENT_ERRORS[code]
+        self.document_id = document_id
+        self.state = state
+        super().__init__(self.message)

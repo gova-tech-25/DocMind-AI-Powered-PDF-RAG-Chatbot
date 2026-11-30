@@ -19,6 +19,7 @@ export function Layout() {
           <Button
             variant="ghost"
             size="icon"
+            aria-label="Open navigation"
             onClick={() => setSidebarOpen(true)}
           >
             <Menu size={20} />

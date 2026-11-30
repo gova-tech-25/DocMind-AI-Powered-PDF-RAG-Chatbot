@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuth } from '@/contexts/auth-context';
-import { authService } from '@/services/api';
+import { getAuthErrorMessage } from '@/services/api';
 import { loginSchema, LoginFormData } from '@/lib/validators';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,13 +27,11 @@ export function LoginPage() {
   const onSubmit = async (data: LoginFormData) => {
     setIsLoading(true);
     try {
-      const tokens = await authService.login(data);
-      const user = await authService.getMe();
-      login(tokens, user);
+      await login(data);
       toast.success('Logged in successfully');
       navigate('/chat');
-    } catch (err: any) {
-      toast.error(err.response?.data?.detail || 'Login failed');
+    } catch (error) {
+      toast.error(getAuthErrorMessage(error, 'Login failed. Please try again.'));
     } finally {
       setIsLoading(false);
     }

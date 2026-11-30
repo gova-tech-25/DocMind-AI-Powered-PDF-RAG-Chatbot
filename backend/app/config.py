@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+import json
 
 
 class Settings(BaseSettings):
@@ -17,6 +18,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     # App
@@ -41,12 +43,15 @@ class Settings(BaseSettings):
     # LLM Providers
     llm_provider: str = "gemini"
     gemini_api_key: Optional[str] = None
+    gemini_model: Optional[str] = None
     groq_api_key: Optional[str] = None
-    groq_model: str = "llama3-8b-8192"
+    groq_model: Optional[str] = None
     ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "llama3.1"
+    ollama_model: Optional[str] = None
     huggingface_api_token: Optional[str] = None
-    huggingface_model: str = "mistralai/Mistral-7B-Instruct-v0.2"
+    huggingface_model: Optional[str] = None
+    huggingface_inference_provider: Optional[str] = None
+    llm_metadata_probes: bool = False
 
     # Embeddings
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
@@ -57,13 +62,13 @@ class Settings(BaseSettings):
     # File Upload
     upload_dir: str = "./uploads"
     max_file_size_mb: int = 50
-    allowed_extensions: List[str] = [".pdf"]
+    allowed_extensions: Annotated[List[str], NoDecode] = [".pdf"]
 
     # Redis
-    redis_url: str = "redis://localhost:6379/0"
+    redis_url: Optional[str] = None
 
     # CORS
-    cors_origins: List[str] = [
+    cors_origins: Annotated[List[str], NoDecode] = [
         "http://localhost:5173",
         "http://localhost:3000",
         "http://127.0.0.1:5173",
@@ -73,13 +78,38 @@ class Settings(BaseSettings):
     # Logging
     log_level: str = "INFO"
 
-    @property
-    def upload_path(self) -> str:
-        return self.upload_dir
+    @field_validator("llm_provider")
+    @classmethod
+    def _validate_provider(cls, value: str) -> str:
+        provider = value.strip().lower()
+        if provider not in {"gemini", "groq", "ollama", "huggingface"}:
+            raise ValueError("Select gemini, groq, ollama, or huggingface for LLM_PROVIDER")
+        return provider
 
-    @property
-    def chroma_path(self) -> str:
-        return self.chroma_persist_dir
+    @field_validator("secret_key")
+    @classmethod
+    def _reject_example_secret(cls, value: str) -> str:
+        candidate = value.strip().lower()
+        if len(candidate) < 32 or candidate in {
+            "please-change-this-super-secret-key-32",
+            "your-super-secret-key-min-32-chars",
+            "your-very-secure-production-secret-key-here",
+        }:
+            raise ValueError("Set SECRET_KEY to a unique signing key of at least 32 characters")
+        return value
+
+    @field_validator("cors_origins", "allowed_extensions", mode="before")
+    @classmethod
+    def _split_comma(cls, v):
+        if isinstance(v, str):
+            try:
+                parsed = json.loads(v)
+                if isinstance(parsed, list):
+                    return parsed
+            except Exception:
+                pass
+            return [s.strip() for s in v.split(",") if s.strip()]
+        return v
 
 
 @lru_cache

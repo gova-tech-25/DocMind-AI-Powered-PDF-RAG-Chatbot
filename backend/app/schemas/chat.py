@@ -3,21 +3,17 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
+from app.models import SourceCitation
 
-class SourceCitationBase(BaseModel):
-    """Source citation schema."""
-
-    file: str
-    page: int
-    chunk_id: Optional[str] = None
-    score: Optional[float] = None
+if TYPE_CHECKING:
+    from app.models import ChatSession, Message
 
 
-class SourceCitationResponse(SourceCitationBase):
+class SourceCitationResponse(SourceCitation):
     """Source citation response schema."""
 
     pass
@@ -30,12 +26,6 @@ class MessageBase(BaseModel):
     content: str
 
 
-class MessageCreate(MessageBase):
-    """Message creation schema."""
-
-    pass
-
-
 class MessageResponse(MessageBase):
     """Message response schema."""
 
@@ -46,8 +36,20 @@ class MessageResponse(MessageBase):
     model_used: Optional[str] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
+
+    @classmethod
+    def from_doc(cls, msg: "Message") -> "MessageResponse":
+        return cls(
+            id=str(msg.id),
+            chat_id=str(msg.chat_id),
+            role=msg.role.value if hasattr(msg.role, "value") else msg.role,
+            content=msg.content,
+            sources=[SourceCitationResponse.model_validate(s) for s in msg.sources],
+            tokens_used=msg.tokens_used,
+            model_used=msg.model_used,
+            created_at=msg.created_at,
+        )
 
 
 class ChatSessionBase(BaseModel):
@@ -82,8 +84,21 @@ class ChatSessionResponse(ChatSessionBase):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
+
+    @classmethod
+    def from_doc(cls, chat: "ChatSession") -> "ChatSessionResponse":
+        return cls(
+            id=str(chat.id),
+            user_id=chat.user_id,
+            title=chat.title,
+            llm_provider=chat.llm_provider,
+            system_prompt=chat.system_prompt,
+            document_ids=chat.document_ids,
+            message_count=chat.message_count,
+            created_at=chat.created_at,
+            updated_at=chat.updated_at,
+        )
 
 
 class ChatSessionListResponse(BaseModel):

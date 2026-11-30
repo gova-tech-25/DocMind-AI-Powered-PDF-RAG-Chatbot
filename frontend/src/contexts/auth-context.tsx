@@ -1,14 +1,16 @@
-import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
-import { User, AuthTokens } from '@/types';
-import { apiClient } from '@/services/api';
+import { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
+import toast from 'react-hot-toast';
+import { User, AuthTokens, LoginCredentials, RegisterCredentials } from '@/types';
+import { apiClient, authService, SESSION_CHANGE_EVENT } from '@/services/api';
+import { clearAccountCache } from '@/lib/query-client';
 
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (tokens: AuthTokens, user: User) => void;
+  login: (credentials: LoginCredentials) => Promise<void>;
+  registerAccount: (credentials: RegisterCredentials) => Promise<void>;
   logout: () => Promise<void>;
-  setUser: (user: User) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -17,59 +19,89 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const isAuthenticated = !!user;
+  const transition = useRef(0);
 
-  const login = useCallback((tokens: AuthTokens, userData: User) => {
-    apiClient.setTokens(tokens);
-    setUser(userData);
-  }, []);
+  const loadProfile = useCallback(async (sessionId: string | null) => {
+    const attempt = ++transition.current;
+    setUser(null);
+    setIsLoading(sessionId !== null);
+    clearAccountCache();
+    toast.remove();
+    if (!sessionId) return;
 
-  const logout = useCallback(async () => {
-    const refreshToken = localStorage.getItem('refresh_token');
     try {
-      if (refreshToken) {
-        const { authService } = await import('@/services/api');
-        await authService.logout(refreshToken);
+      const profile = await authService.getMe();
+      if (transition.current !== attempt) {
+        throw new Error('Authentication session changed');
       }
-    } catch {
-      // Ignore logout errors
+      apiClient.confirmSession(sessionId);
+      setUser(profile);
     } finally {
-      apiClient.clearTokens();
-      setUser(null);
+      if (transition.current === attempt) setIsLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    const initAuth = async () => {
-      const token = localStorage.getItem('access_token');
-      if (!token) {
-        setIsLoading(false);
-        return;
-      }
+  const authenticate = useCallback(async (request: () => Promise<AuthTokens>) => {
+    const attempt = transition.current;
+    const tokens = await request();
+    if (transition.current !== attempt) {
+      void authService.logout(tokens.refresh_token).catch(() => undefined);
+      throw new Error('Authentication session changed');
+    }
 
+    const sessionId = apiClient.setTokens(tokens);
+    try {
+      await loadProfile(sessionId);
+    } catch (error) {
+      if (apiClient.getSessionId() === sessionId) {
+        const refreshToken = apiClient.clearTokens(sessionId);
+        if (!apiClient.getSessionId()) await loadProfile(null);
+        if (refreshToken) void authService.logout(refreshToken).catch(() => undefined);
+      }
+      throw error;
+    }
+  }, [loadProfile]);
+
+  const login = useCallback(
+    (credentials: LoginCredentials) => authenticate(() => authService.login(credentials)),
+    [authenticate]
+  );
+  const registerAccount = useCallback(
+    (credentials: RegisterCredentials) => authenticate(() => authService.register(credentials)),
+    [authenticate]
+  );
+
+  const logout = useCallback(async () => {
+    const sessionId = apiClient.getSessionId();
+    if (!sessionId) return;
+    const refreshToken = apiClient.clearTokens(sessionId);
+    if (apiClient.getSessionId()) return;
+    await loadProfile(null);
+    if (refreshToken) {
       try {
-        const { authService } = await import('@/services/api');
-        const userData = await authService.getMe();
-        setUser(userData);
+        await authService.logout(refreshToken);
       } catch {
-        apiClient.clearTokens();
-      } finally {
-        setIsLoading(false);
+        if (!apiClient.getSessionId()) {
+          toast.error('Signed out on this browser. The server could not confirm logout.');
+        }
       }
-    };
+    }
+  }, [loadProfile]);
 
-    initAuth();
-
-    const handleLogout = () => {
-      apiClient.clearTokens();
-      setUser(null);
+  useEffect(() => {
+    const restore = () => {
+      void loadProfile(apiClient.getSessionId()).catch(() => undefined);
     };
-    window.addEventListener('auth:logout', handleLogout);
-    return () => window.removeEventListener('auth:logout', handleLogout);
-  }, []);
+    window.addEventListener(SESSION_CHANGE_EVENT, restore);
+    restore();
+    return () => {
+      transition.current += 1;
+      window.removeEventListener(SESSION_CHANGE_EVENT, restore);
+    };
+  }, [loadProfile]);
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated, isLoading, login, logout, setUser }}>
+    <AuthContext.Provider value={{ user, isAuthenticated: !!user, isLoading, login, registerAccount, logout }}>
       {children}
     </AuthContext.Provider>
   );

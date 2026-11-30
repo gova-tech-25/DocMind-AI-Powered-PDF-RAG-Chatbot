@@ -1,0 +1,80 @@
+# Local environment and secret files
+.env
+.env.*
+*.env.local
+!.env.example
+/secrets/
+/backend/secrets/
+/frontend/secrets/
+
+# Uploads, databases, vector indexes, and logs
+/uploads/
+/backend/uploads/
+/data/db/
+/backend/data/db/
+/mongodb_data/
+/backend/mongodb_data/
+/redis_data/
+/backend/redis_data/
+/*.db
+/*.db-*
+/*.sqlite
+/*.sqlite-*
+/*.sqlite3
+/*.sqlite3-*
+/backend/*.db
+/backend/*.db-*
+/backend/*.sqlite
+/backend/*.sqlite-*
+/backend/*.sqlite3
+/backend/*.sqlite3-*
+/vectorstore/
+/backend/vectorstore/
+/logs/
+/backend/logs/
+*.log
+
+# Python environments and caches
+.venv/
+venv/
+ENV/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.egg-info/
+
+# Frontend builds, dependencies, and Playwright output
+/node_modules/
+/frontend/node_modules/
+/frontend/dist/
+/frontend/test-results/
+/frontend/playwright-report/
+/frontend/blob-report/
+/frontend/playwright/.cache/
+
+# Local coding-agent settings and temporary files
+/.claude/settings.local.json
+/.codex/settings.local.toml
+/tmp/
+/backend/tmp/
+/frontend/tmp/
+*.tmp
+*.swp
+
+# Generated evaluation and experiment outputs
+/eval_results/
+/backend/eval_results/
+/experiments/runs/
+/experiments/cache/
+/experiments/figures/
+
+# Synthetic PDFs are versioned test fixtures.
+!/backend/tests/fixtures/eval_handbook.pdf
+!/frontend/e2e/fixtures/sample.pdf
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

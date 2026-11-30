@@ -16,6 +16,8 @@ export default defineConfig({
         target: 'http://localhost:8000',
         changeOrigin: true,
         secure: false,
+        proxyTimeout: 300000,
+        ws: true,
       },
     },
   },
@@ -32,8 +34,5 @@ export default defineConfig({
         },
       },
     },
-  },
-  define: {
-    'process.env.VITE_API_URL': JSON.stringify(process.env.VITE_API_URL || 'http://localhost:8000/api/v1'),
   },
 });

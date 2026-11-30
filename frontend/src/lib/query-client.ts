@@ -12,3 +12,8 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+export function clearAccountCache() {
+  void queryClient.cancelQueries();
+  queryClient.clear();
+}

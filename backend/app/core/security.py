@@ -62,20 +62,3 @@ async def get_current_user(
         )
 
     return user
-
-
-async def get_current_active_user(
-    current_user: User = Depends(get_current_user),
-) -> User:
-    """Get current active user (alias for clarity)."""
-    return current_user
-
-
-def get_optional_user(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
-) -> Optional[User]:
-    """Get current user if authenticated, otherwise None."""
-    if not credentials:
-        return None
-    # This would need async, so use get_current_user in endpoints that need it
-    return None

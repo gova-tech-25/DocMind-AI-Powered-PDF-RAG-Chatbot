@@ -34,7 +34,7 @@ export function useChats() {
   });
 
   return {
-    chats: chats.data?.items ?? [],
+    chats: chats.data?.sessions ?? [],
     isLoading: chats.isLoading,
     error: chats.error,
     createChat,
