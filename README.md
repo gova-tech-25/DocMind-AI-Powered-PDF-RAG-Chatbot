@@ -292,7 +292,13 @@ Deletion first sets `deleting`, then verifies removal of the document's Chroma v
 
 ### Testing
 
-Install the backend development dependencies with `pip install -r backend/requirements.txt -r backend/requirements-dev.txt`. Run `pytest` from `backend`. For live tests, set `BACKEND_URL` and `DOCMIND_AUTH_TEST_URL` to a disposable backend connected to test-only MongoDB, upload, and Chroma storage. Set `DOCMIND_RAG_TEST_MONGODB_URI` to a disposable MongoDB server for the citation persistence and transport tests. Those tests use a unique database, synthetic PDFs, and a deterministic provider. Run `npm run typecheck`, `npm run lint`, and `npm run build` from `frontend`. For browser tests, install Chromium with `npx playwright install chromium` and run `npm run test:e2e` against the disposable stack.
+Install the backend development dependencies with `pip install -r backend/requirements.txt -r backend/requirements-dev.txt`. Run `pytest` from `backend`. For live tests, set `BACKEND_URL` and `DOCMIND_AUTH_TEST_URL` to a disposable backend connected to test-only MongoDB, upload, and Chroma storage. Set `DOCMIND_RAG_TEST_MONGODB_URI` to a disposable MongoDB server for the citation persistence and transport tests. Those tests use a unique database, synthetic PDFs, and a deterministic provider.
+
+From `frontend`, install dependencies with `npm ci` and Chromium with `npx playwright install chromium`. Start a disposable DocMind stack with a ready backend, test-only MongoDB, Chroma and upload storage, and embeddings enabled for PDF processing. Point `PLAYWRIGHT_BASE_URL` at its frontend origin. For the default loopback Docker Compose port, set `$env:PLAYWRIGHT_BASE_URL = 'http://localhost'` in PowerShell. Without this variable, Playwright uses `http://localhost:5173` and expects the frontend and its API proxy to already be running.
+
+- `npm test` and `npm run test:e2e` run the same Playwright Chromium suite in `e2e/`. CI uses `npm run test:e2e`. Browser tests exercise live account, chat, and PDF workflows. Selected streaming, citation display, and response-handling cases use mocked responses.
+- `npm run test:unit` runs Vitest once against JavaScript and TypeScript `*.test.*` and `*.spec.*` files under `src/`. The repository currently has zero Vitest unit or component tests. The command exits with an error when it finds no tests.
+- `npm run typecheck`, `npm run lint`, and `npm run build` run the frontend static checks and production build.
 
 ## Project Structure
 
