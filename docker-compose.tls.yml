@@ -1,0 +1,38 @@
+services:
+  backend:
+    environment:
+      FORWARDED_ALLOW_IPS: "${DOCMIND_NGINX_IP:-172.29.91.10}"
+      WS_ALLOW_INSECURE_LOCAL: "false"
+    networks:
+      default:
+      ingress:
+
+  frontend:
+    ports: !override
+      - "127.0.0.1:${HTTPS_PORT:-443}:443"
+    volumes:
+      - type: bind
+        source: ./frontend/nginx/tls.conf
+        target: /etc/nginx/docmind/tls/listen.conf
+        read_only: true
+      - type: bind
+        source: "${DOCMIND_TLS_CERT:?Set DOCMIND_TLS_CERT to the certificate chain file}"
+        target: /run/docmind-tls/fullchain.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${DOCMIND_TLS_KEY:?Set DOCMIND_TLS_KEY to the private key file}"
+        target: /run/docmind-tls/privkey.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      ingress:
+        ipv4_address: "${DOCMIND_NGINX_IP:-172.29.91.10}"
+
+networks:
+  ingress:
+    ipam:
+      config:
+        - subnet: "${DOCMIND_INGRESS_SUBNET:-172.29.91.0/24}"

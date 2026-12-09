@@ -116,7 +116,7 @@ frontend/src/
 
 - ~~Duplicate `create_application()` in `main.py`~~ → removed the duplicate factory
 - ~~Missing `List` import in `documents.py`~~ → multi-upload no longer crashes
-- ~~WebSocket endpoint has hardcoded `user_id`~~ → now authenticates the JWT token (`/api/v1/query/ws/query`)
+- WebSocket connections use single-use tickets tied to an authenticated session and an owned chat.
 - ~~Streaming is simulated (token splitting, not true LLM streaming)~~ → `/stream` now uses `chain.astream` via `llm_service.stream_chain` with a non-streaming fallback; also fixed the `await` on a sync `query_chain` that would crash all query endpoints
 - Refresh tokens rotate atomically in MongoDB. Redis is optional for authentication.
 
@@ -158,6 +158,7 @@ All routes under `/api/v1/`:
 | DELETE | `/documents/{doc_id}` | Delete document | Required |
 | POST | `/query/` | RAG query (non-streaming) | Required |
 | POST | `/query/stream` | RAG query (SSE streaming) | Required |
+| POST | `/query/ws/ticket` | Issue a WebSocket query ticket for an owned chat | Required |
 | GET | `/health/` | Health check | Public |
 | GET | `/health/ready` | Readiness check | Public |
 
@@ -185,7 +186,7 @@ For a new environment, set `SECRET_KEY` to the generated value in `backend/.env`
 
 ```powershell
 Set-Location backend
-& "$pythonEnv\Scripts\python.exe" -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+& "$pythonEnv\Scripts\python.exe" -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 ```
 
 In a second terminal at the repository root, run `Set-Location frontend`, `npm ci`, and `npm run dev`. Open `http://localhost:5173`. Vite proxies `/api/v1` to the local backend. For a separately hosted API, set `VITE_API_URL` in `frontend/.env.local` and configure the backend CORS allowlist.
@@ -203,6 +204,18 @@ docker compose exec -T frontend nginx -t
 Open `http://localhost`. Set `FRONTEND_PORT` in the root `.env` to use a different local port. The frontend binds to loopback, and MongoDB and Redis communicate over the Compose network. Named volumes retain database data, uploads, Chroma indexes, logs, and the CPU model cache. Docker warms MiniLM at startup. The first start can need network access to download the model weights.
 
 The default upload policy is 50 MiB per PDF. nginx allows a 52 MiB single-upload request and a 105 MiB batch request, including multipart overhead. Update both the backend policy and the nginx limits if you change the default policy.
+
+### Enable HTTPS and WSS with Compose
+
+Use Docker Compose 2.24.4 or later. Set `DOCMIND_TLS_CERT` to the PEM certificate chain and `DOCMIND_TLS_KEY` to the PEM private key. Keep both outside the repository. Use a certificate that clients trust and that covers the hostname clients use. Set `WS_ALLOWED_ORIGINS` to the exact HTTPS UI origins as a JSON list, including any non-default port. `HTTPS_PORT` defaults to 443.
+
+```text
+docker compose -f docker-compose.yml -f docker-compose.tls.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.tls.yml up --build --wait --wait-timeout 420
+docker compose -f docker-compose.yml -f docker-compose.tls.yml exec -T frontend nginx -t
+```
+
+The overlay publishes nginx HTTPS on loopback and replaces the base HTTP port mapping. nginx terminates TLS 1.2 or 1.3 and sets the upstream scheme and client address from its own connection. Uvicorn trusts forwarded headers from the single nginx IP on the dedicated ingress network. Keep this network limited to nginx and the backend, and keep the backend and data services unpublished. If the subnet conflicts with a local network, set `DOCMIND_INGRESS_SUBNET` and set `DOCMIND_NGINX_IP` to an unused address within it. Use an exact address. The bundled TLS configuration expects clients to connect to nginx as the TLS endpoint.
 
 ### Health endpoints
 
@@ -235,7 +248,7 @@ The 1D synthetic retrieval baseline used ten warm runs on four chunks. The final
 
 ### Streaming protocol
 
-`POST /api/v1/query/stream` sends SSE `data:` frames with JSON payloads. `/api/v1/query/ws/query` sends the same JSON events as WebSocket text frames. Send `question` and the chat ID as `chat_id`. The optional `request_id` is a UUID scoped to an existing owned chat. It is echoed in events when sent and lets a client retry a request explicitly after an interrupted connection.
+`POST /api/v1/query/stream` sends SSE `data:` frames with JSON payloads. The production UI uses this endpoint. The WebSocket API sends the same events as text frames. Send `question` and the chat ID as `chat_id`. The optional `request_id` is a UUID scoped to an existing owned chat. It is echoed in events when sent and lets a client retry a request explicitly after an interrupted connection.
 
 | Event | Fields and meaning |
 | --- | --- |
@@ -248,6 +261,22 @@ The 1D synthetic retrieval baseline used ten warm runs on four chunks. The final
 HTTP Stop aborts the connection, which also prevents delivery of a cancellation frame. Navigation and account transitions cancel the active browser request. WebSocket clients can send `{"type":"cancel","request_id":"<the active UUID>"}` while a turn is running. Omit the ID when the original request omitted it. Send a new turn after the previous terminal event. Disconnecting cancels local provider consumption. How quickly remote generation stops depends on the provider.
 
 Provisional text stays in the active view. A cancelled or failed generation before the commit checkpoint saves neither message. A validated write that already started may finish after the connection closes. Standalone MongoDB cannot atomically insert both history rows. An interrupted write can therefore leave a user-only row. Retrying the same request ID repairs or replays the turn without inserting another user message, and the browser offers that retry only after an explicit click. The browser retries a pre-acceptance HTTP `401` once through the shared refresh mechanism. Accepted streams are never replayed automatically.
+
+#### WebSocket query clients
+
+1. Use a current access token as the Bearer header for `POST /api/v1/query/ws/ticket` with JSON `{"chat_id":"<owned chat ID>"}`. Older access tokens must be refreshed or replaced by logging in again. The uncached response contains `ticket` and `expires_at`.
+2. Connect to `wss://<deployment>/api/v1/query/ws/query?chat_id=<owned chat ID>`. Offer two WebSocket subprotocols, `docmind.query.v1` and `docmind.ticket.<ticket>`. The server selects only `docmind.query.v1`. The only permitted URL parameter is `chat_id`. The legacy JWT URL format is rejected.
+3. Send a turn on the bound chat. You may omit `chat_id` in the turn payload to use that chat. For another connection, request a fresh ticket. On a ticket error or rejected handshake, discard the old ticket.
+
+Set `WS_ALLOWED_ORIGINS` to an explicit JSON list such as `["https://docmind.example"]`. An empty list disables ticket issuance and upgrades. All clients, including CLI clients, must send exactly one matching Origin. Origins are checked in addition to session and ticket authentication. Shared deployments use HTTPS for issuance and WSS for connections. The Compose TLS overlay keeps the insecure exception off. For direct local development, bind Uvicorn to loopback with `--no-proxy-headers`, set `WS_ALLOW_INSECURE_LOCAL=true`, and allow the exact loopback client origin including its port. The exception requires a loopback client address and hostname.
+
+Tickets last 30 seconds by default (`WS_TICKET_TTL_SECONDS`, 1–60 seconds), capped by the issuing access token's expiry. MongoDB stores a SHA-256 digest and consumes it with one conditional delete against the database clock. TTL indexes clean up expired records in the background. Issuance is limited to ten tickets per account per fixed UTC minute. Ticket issuance requires a session-bound access token, a live session, and an active account. Before accepting an upgrade the backend rechecks the account, session, and chat ownership.
+
+An open socket checks account existence, active status, session validity, and the original access-token expiry before each turn, before committing an answer, and before delivering any completed or replayed answer. The background watcher checks the same conditions every two seconds after the previous check returns. Each check has a shared two-second store deadline, shortened to the remaining access-token lifetime. With a responsive event loop, the watcher normally detects visible account or session changes within roughly four seconds, including the store deadline. Provisional text can arrive between checks. Any frame that cleared its last applicable check may already be in transit when authorization changes.
+
+When authorization is lost or cannot be verified, the server closes the connection with code `1008` and reason `WebSocket authorization failed`. Detection before commit cancels generation without saving a turn. A turn that already crossed the commit boundary may finish its shielded write, and the closed socket does not receive its completed answer. The check and database write are separate operations, so a change racing the boundary can still leave a committed turn. Refreshing the session leaves the socket bound to its original access-token expiry. Legacy access tokens continue to work on the existing HTTP routes until expiry.
+
+nginx and Uvicorn access records keep the path and status while omitting query strings. The bundled nginx startup script emits native error severity, a diagnostic category, and a connection number when available. Use the connection number to correlate nginx access and error records. Keep this startup command when running the bundled nginx configuration. Keep proxy, APM, and load balancer logging free of Authorization and offered subprotocol headers.
 
 The 1E comparison used five warm Chromium runs per version against nginx and the same deterministic provider. Post-1D → 1E medians were 766.8 → 342.6 ms to first visible text, 766.8 → 757.4 ms to the final visible answer, 220.37 → 220.21 ms to the provider's first delta, and 660.57 → 662.96 ms for provider generation. Retrieval was 39.94 → 49.64 ms with one search in each run. Citation validation was 0.07 → 0.09 ms and persistence was 4.77 → 4.96 ms. One abort sample per version closed local provider consumption in 14.63 → 5.26 ms. These are synthetic comparisons.
 

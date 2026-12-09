@@ -4,23 +4,26 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
-from contextlib import aclosing, contextmanager
+import re
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import aclosing, contextmanager, suppress
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from anyio import CancelScope, create_task_group
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import StreamingResponse
-from pydantic import ValidationError
+from fastapi.security import HTTPAuthorizationCredentials
 from pymongo.errors import PyMongoError
 
 from app.config import get_settings
-from app.core.security import get_current_user
+from app.core.security import get_current_user, security
 from app.models import ChatSession, Message, User
 from app.schemas.chat import ChatSessionCreate, SourceCitationResponse
-from app.schemas.query import QueryRequest, QueryResponse, StreamEvent
-from app.services import llm_service, rag_service
+from app.schemas.query import QueryRequest, QueryResponse, StreamEvent, WebSocketTicketRequest, WebSocketTicketResponse
+from app.services import llm_service, rag_service, websocket_tickets
+from app.services.auth_service import decode_token
 from app.services.chat_service import TurnConflict, chat_service
 from app.services.document_service import document_service
 from app.services.provider_config import ProviderUnavailable
@@ -30,6 +33,12 @@ logger = get_logger(__name__)
 router = APIRouter()
 _NO_DOCUMENTS = "No documents have been processed. Please upload PDFs first."
 _ACTIVE_REQUESTS: set[tuple[str, str, UUID]] = set()
+_CHAT_ID = re.compile(r"[0-9a-fA-F]{24}")
+_WS_DENIAL = "WebSocket authorization failed"
+
+
+class _WebSocketAuthorizationLost(Exception):
+    """The connection no longer has a valid account and session."""
 
 
 @dataclass
@@ -139,7 +148,13 @@ async def quick_query(query_request: QueryRequest, current_user: User = Depends(
     return await _answer_query(query_request, current_user, save=False)
 
 
-async def _generate_stream_response(query: QueryRequest, user: User, progress: StreamProgress) -> AsyncIterator[StreamEvent]:
+async def _generate_stream_response(
+    query: QueryRequest,
+    user: User,
+    progress: StreamProgress,
+    *,
+    authorize_commit: Callable[[], Awaitable[User]] | None = None,
+) -> AsyncIterator[StreamEvent]:
     request_id = query.request_id
     try:
         with _claim_request(query, user, save=True):
@@ -168,6 +183,8 @@ async def _generate_stream_response(query: QueryRequest, user: User, progress: S
             # Cancellation before this checkpoint discards the provisional text. Once a
             # validated turn starts committing, let the finite database operation finish.
             await asyncio.sleep(0)
+            if authorize_commit is not None:
+                await authorize_commit()
             progress.committing = True
             with CancelScope(shield=True):
                 result = await _persist(query, user, chat, answer, provider)
@@ -213,53 +230,135 @@ async def query_stream(query_request: QueryRequest, current_user: User = Depends
                                   headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-async def _send_websocket_turn(websocket, query, user, progress):
-    async with aclosing(_generate_stream_response(query, user, progress)) as events:
+@router.post("/ws/ticket", response_model=WebSocketTicketResponse, status_code=status.HTTP_201_CREATED)
+async def create_websocket_ticket(
+    ticket_request: WebSocketTicketRequest,
+    request: Request,
+    response: Response,
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
+) -> WebSocketTicketResponse:
+    try:
+        user = await asyncio.wait_for(get_current_user(credentials), websocket_tickets.STORE_TIMEOUT)
+        if not get_settings().ws_allowed_origins:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "WebSocket queries are unavailable.")
+        client_host = request.client.host if request.client else None
+        if not websocket_tickets.transport_allowed(request.url.scheme, request.url.hostname, client_host):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "WebSocket tickets require HTTPS.")
+        chat_id = ticket_request.chat_id.lower()
+        try:
+            claims = decode_token(credentials.credentials) if credentials else {}
+        except ValueError:
+            claims = {}
+        grant = websocket_tickets.grant_from_access_claims(claims, str(user.id), chat_id)
+        if grant is None or not await websocket_tickets.session_active(grant):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "A current authentication session is required.")
+        if _CHAT_ID.fullmatch(chat_id) is None or await asyncio.wait_for(
+            chat_service.get_chat(chat_id, user), websocket_tickets.STORE_TIMEOUT,
+        ) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Chat session not found")
+        ticket, expires_at = await websocket_tickets.issue_ticket(grant)
+    except websocket_tickets.TicketRateLimit:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "WebSocket ticket limit reached.",
+                            headers={"Retry-After": "60", "Cache-Control": "no-store"}) from None
+    except websocket_tickets.STORE_ERRORS:
+        logger.warning("WebSocket ticket store unavailable")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "WebSocket tickets are temporarily unavailable.") from None
+    response.headers["Cache-Control"] = "no-store"
+    return WebSocketTicketResponse(ticket=ticket, expires_at=expires_at)
+
+
+async def _authorize_websocket(websocket: WebSocket) -> websocket_tickets.TicketGrant | None:
+    origins = websocket.headers.getlist("origin")
+    query = list(websocket.query_params.multi_items())
+    client_host = websocket.client.host if websocket.client else None
+    if (len(origins) != 1 or origins[0] not in get_settings().ws_allowed_origins
+            or not websocket_tickets.transport_allowed(websocket.url.scheme, websocket.url.hostname, client_host)
+            or len(query) != 1 or query[0][0] != "chat_id" or _CHAT_ID.fullmatch(query[0][1]) is None):
+        return None
+    origin = urlsplit(origins[0])
+    if not websocket_tickets.transport_allowed(origin.scheme, origin.hostname, client_host):
+        return None
+    ticket = websocket_tickets.ticket_from_protocols(websocket.scope.get("subprotocols", []))
+    if ticket is None:
+        return None
+    try:
+        grant = await websocket_tickets.consume_ticket(ticket, query[0][1].lower())
+        if grant is None:
+            return None
+        user = await websocket_tickets.authorized_user(grant)
+        if user is None or await asyncio.wait_for(
+            chat_service.get_chat(grant.chat_id, user), websocket_tickets.STORE_TIMEOUT,
+        ) is None:
+            return None
+        return grant
+    except websocket_tickets.STORE_ERRORS:
+        logger.warning("WebSocket authorization store unavailable")
+        return None
+
+
+async def _send_websocket_turn(websocket, query, user, progress, authorization, require_user):
+    async with aclosing(_generate_stream_response(query, user, progress, authorize_commit=require_user)) as events:
         async for event in events:
+            if authorization.done():
+                return
+            if event.type == "complete":
+                await require_user()
             await websocket.send_text(event.model_dump_json(exclude_none=True))
 
 
 @router.websocket("/ws/query")
-async def websocket_query(websocket: WebSocket, token: str = Query(..., description="JWT access token")) -> None:
-    from app.services.auth_service import decode_token, get_user_by_id
-
-    try:
-        payload = decode_token(token)
-        if payload.get("type") != "access" or not payload.get("sub"):
-            await websocket.close(code=4401, reason="Invalid access token")
-            return
-        user = await get_user_by_id(payload["sub"])
-        if not user or not user.is_active:
-            await websocket.close(code=4401, reason="User not found or inactive")
-            return
-    except ValueError:
-        await websocket.close(code=4401, reason="Invalid or expired token")
+async def websocket_query(websocket: WebSocket) -> None:
+    grant = await _authorize_websocket(websocket)
+    if grant is None:
+        await websocket.close(code=1008, reason=_WS_DENIAL)
         return
 
-    await websocket.accept()
+    await websocket.accept(subprotocol=websocket_tickets.QUERY_PROTOCOL)
+    authorization = asyncio.create_task(websocket_tickets.wait_until_unauthorized(grant))
+
+    async def require_user() -> User:
+        if authorization.done():
+            raise _WebSocketAuthorizationLost
+        try:
+            user = await websocket_tickets.authorized_user(grant)
+        except websocket_tickets.STORE_ERRORS:
+            raise _WebSocketAuthorizationLost from None
+        if user is None or authorization.done():
+            raise _WebSocketAuthorizationLost
+        return user
+
     incoming = asyncio.create_task(websocket.receive_text())
     generation = None
     progress = StreamProgress()
     try:
         while True:
-            raw = await incoming
+            finished, _ = await asyncio.wait({incoming, authorization}, return_when=asyncio.FIRST_COMPLETED)
+            if authorization in finished:
+                await websocket.close(code=1008, reason=_WS_DENIAL)
+                return
+            raw = incoming.result()
             try:
                 query = QueryRequest.model_validate_json(raw)
-            except ValidationError:
+                if query.chat_id is not None and query.chat_id.lower() != grant.chat_id:
+                    raise ValueError("Chat mismatch")
+                query.chat_id = grant.chat_id
+            except ValueError:
                 await websocket.send_text(StreamEvent(type="error", content="Invalid query.").model_dump_json(exclude_none=True))
                 incoming = asyncio.create_task(websocket.receive_text())
                 continue
-            try:
-                decode_token(token)
-            except ValueError:
-                await websocket.close(code=4401, reason="Invalid or expired token")
-                return
-
+            user = await require_user()
             progress = StreamProgress()
-            generation = asyncio.create_task(_send_websocket_turn(websocket, query, user, progress))
+            generation = asyncio.create_task(
+                _send_websocket_turn(websocket, query, user, progress, authorization, require_user),
+            )
             incoming = asyncio.create_task(websocket.receive_text())
             while True:
-                finished, _ = await asyncio.wait({generation, incoming}, return_when=asyncio.FIRST_COMPLETED)
+                finished, _ = await asyncio.wait({generation, incoming, authorization}, return_when=asyncio.FIRST_COMPLETED)
+                if authorization in finished:
+                    if not progress.committing:
+                        generation.cancel()
+                    await websocket.close(code=1008, reason=_WS_DENIAL)
+                    return
                 if generation in finished:
                     await generation
                     break
@@ -280,10 +379,17 @@ async def websocket_query(websocket: WebSocket, token: str = Query(..., descript
                     type="cancelled", request_id=query.request_id,
                 ).model_dump_json(exclude_none=True))
                 break
+    except _WebSocketAuthorizationLost:
+        with suppress(WebSocketDisconnect):
+            await websocket.close(code=1008, reason=_WS_DENIAL)
     except WebSocketDisconnect:
         pass
     finally:
+        authorization.cancel()
         incoming.cancel()
         if generation is not None and not progress.committing:
             generation.cancel()
-        await asyncio.gather(*(task for task in (incoming, generation) if task is not None), return_exceptions=True)
+        # Finish joining the socket's tasks even if the caller cancels its scope.
+        with CancelScope(shield=True):
+            await asyncio.gather(*(task for task in (authorization, incoming, generation) if task is not None),
+                                 return_exceptions=True)

@@ -34,6 +34,8 @@ async def init_mongodb() -> AsyncMongoClient:
             document_models=[User, ChatSession, Message, DocumentMeta],
         )
         await db["refresh_sessions"].create_index("expires_at", expireAfterSeconds=0)
+        for name in ("websocket_tickets", "websocket_ticket_limits"):
+            await db[name].create_index("expires_at", expireAfterSeconds=0)
     except Exception:
         await client.close()
         raise
@@ -64,6 +66,18 @@ def get_refresh_sessions():
     """Return the session collection with durable acknowledgement for rotations."""
     return get_mongo_client()[_settings.mongodb_db].get_collection(
         "refresh_sessions", write_concern=WriteConcern(w="majority", j=True)
+    )
+
+
+def get_websocket_tickets():
+    return get_mongo_client()[_settings.mongodb_db].get_collection(
+        "websocket_tickets", write_concern=WriteConcern(w="majority", j=True)
+    )
+
+
+def get_websocket_ticket_limits():
+    return get_mongo_client()[_settings.mongodb_db].get_collection(
+        "websocket_ticket_limits", write_concern=WriteConcern(w="majority", j=True)
     )
 
 

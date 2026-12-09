@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from typing import Annotated, List, Optional
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -39,6 +40,11 @@ class Settings(BaseSettings):
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 30
+
+    # WebSocket query authentication
+    ws_allowed_origins: Annotated[List[str], NoDecode] = Field(default_factory=list)
+    ws_allow_insecure_local: bool = False
+    ws_ticket_ttl_seconds: int = Field(30, ge=1, le=60)
 
     # LLM Providers
     llm_provider: str = "gemini"
@@ -98,7 +104,7 @@ class Settings(BaseSettings):
             raise ValueError("Set SECRET_KEY to a unique signing key of at least 32 characters")
         return value
 
-    @field_validator("cors_origins", "allowed_extensions", mode="before")
+    @field_validator("cors_origins", "allowed_extensions", "ws_allowed_origins", mode="before")
     @classmethod
     def _split_comma(cls, v):
         if isinstance(v, str):
@@ -110,6 +116,21 @@ class Settings(BaseSettings):
                 pass
             return [s.strip() for s in v.split(",") if s.strip()]
         return v
+
+    @field_validator("ws_allowed_origins")
+    @classmethod
+    def _validate_ws_origins(cls, values: list[str]) -> list[str]:
+        for value in values:
+            origin = urlsplit(value)
+            if (
+                origin.scheme not in {"http", "https"}
+                or not origin.hostname or origin.username is not None
+                or origin.path or "*" in value or any(c.isspace() or c in "?#" for c in value)
+                or value != f"{origin.scheme}://{origin.netloc}"
+            ):
+                raise ValueError("Set WS_ALLOWED_ORIGINS to exact HTTP(S) origins")
+            _ = origin.port
+        return values
 
 
 @lru_cache

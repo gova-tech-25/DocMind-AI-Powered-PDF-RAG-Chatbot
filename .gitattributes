@@ -1,2 +1,3 @@
 backend/tests/fixtures/eval_handbook.pdf binary
 frontend/e2e/fixtures/sample.pdf binary
+frontend/nginx-entrypoint.sh text eol=lf

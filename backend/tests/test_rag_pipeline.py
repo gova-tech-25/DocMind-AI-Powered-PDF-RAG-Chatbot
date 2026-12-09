@@ -24,12 +24,15 @@ from app.models import Message
 from app.services import llm_service, rag_service
 from app.services.document_service import document_service
 from app.services.provider_config import ProviderUnavailable
+from app.services.websocket_tickets import QUERY_PROTOCOL, TICKET_PREFIX
 
 API = "/api/v1"
 FIXTURE = Path(__file__).parent / "fixtures" / "eval_handbook.pdf"
 BLOCK = re.compile(r"^Source ID: (S\d+)\nDocument: (.+)\nPage: (\d+)\nContent: (.+)$", re.MULTILINE)
 QUESTION = "What do the vacation and remote work policies say?"
 REWRITTEN = "What is the standalone question about vacation and remote work?"
+LOCAL_ORIGIN = "http://localhost"
+LOCAL_WEBSOCKET = "ws://localhost"
 
 
 @pytest.fixture(scope="module")
@@ -44,11 +47,14 @@ def isolated_rag(tmp_path_factory):
         patch.setattr(database._settings, "mongodb_uri", uri)
         patch.setattr(database._settings, "mongodb_db", db_name)
         patch.setattr(database._settings, "chroma_persist_dir", str(root / "chroma"))
+        patch.setattr(database._settings, "ws_allowed_origins", [LOCAL_ORIGIN])
+        patch.setattr(database._settings, "ws_allow_insecure_local", True)
         patch.setattr(database, "_mongo_client", None)
         patch.setattr(database, "_chroma_client", None)
         patch.setattr(document_service, "upload_dir", root / "uploads")
         patch.setattr(rag_service, "_embeddings_instance", DeterministicFakeEmbedding(size=16))
-        with TestClient(main.create_application(), raise_server_exceptions=False) as http:
+        with TestClient(main.create_application(), base_url=LOCAL_ORIGIN, client=("127.0.0.1", 50000),
+                        raise_server_exceptions=False) as http:
             yield http, mongo[db_name]
 
 
@@ -80,6 +86,16 @@ def new_chat(http, headers):
     response = http.post(API + "/chats/", headers=headers, json={"title": "Synthetic chat"})
     assert response.status_code == 201, response.text
     return response.json()["id"]
+
+
+def websocket_query(http, headers, chat_id):
+    response = http.post(API + "/query/ws/ticket", headers=headers, json={"chat_id": chat_id})
+    assert response.status_code == 201, response.text
+    return http.websocket_connect(
+        f"{LOCAL_WEBSOCKET}{API}/query/ws/query?chat_id={chat_id}",
+        headers={"Origin": LOCAL_ORIGIN},
+        subprotocols=[QUERY_PROTOCOL, TICKET_PREFIX + response.json()["ticket"]],
+    )
 
 
 class RecordingProvider:
@@ -142,7 +158,7 @@ def assert_grounded(result, document, provider, search):
 
 def test_standard_quick_sse_and_websocket_use_the_same_passages(isolated_rag, search_calls, monkeypatch):
     http, mongo = isolated_rag
-    headers, token = account(http)
+    headers, _ = account(http)
     document = upload(http, headers)
     provider = RecordingProvider()
     monkeypatch.setattr(llm_service, "get_llm", lambda _: provider)
@@ -164,7 +180,7 @@ def test_standard_quick_sse_and_websocket_use_the_same_passages(isolated_rag, se
     assert sse[1]["content"] == baseline["answer"] and sse[2]["result"]["sources"] == baseline["sources"]
     assert len(search_calls) == 3
 
-    with http.websocket_connect(API + "/query/ws/query?token=" + token) as ws:
+    with websocket_query(http, headers, new_chat(http, headers)) as ws:
         ws.send_json({"question": QUESTION})
         ws_events = [ws.receive_json() for _ in range(3)]
     assert [event["type"] for event in ws_events] == ["start", "delta", "complete"]
@@ -183,6 +199,7 @@ def test_standard_quick_sse_and_websocket_use_the_same_passages(isolated_rag, se
         assert mongo.chat_sessions.find_one({"_id": ObjectId(chat_id)})["message_count"] == 2
     assert set(mongo.list_collection_names()) == {
         "messages", "chat_sessions", "users", "documents", "refresh_sessions",
+        "websocket_tickets", "websocket_ticket_limits",
     }
 
 
@@ -418,7 +435,7 @@ def test_native_stream_validates_citations_split_across_deltas(isolated_rag, sea
     assert [event["type"] for event in collision] == ["error"]
 
     ws_body = {**body, "chat_id": new_chat(http, headers), "request_id": str(uuid4())}
-    with http.websocket_connect(API + "/query/ws/query?token=" + token) as ws:
+    with websocket_query(http, headers, ws_body["chat_id"]) as ws:
         ws.send_json(ws_body)
         socket_events = [ws.receive_json() for _ in range(4)]
     assert socket_events[0]["mode"] == "native"
@@ -464,7 +481,7 @@ def test_interrupted_write_can_recover_with_the_same_request_id(isolated_rag, se
 @pytest.mark.parametrize("disconnect", [False, True])
 def test_websocket_cancel_or_disconnect_stops_the_provider(isolated_rag, search_calls, monkeypatch, disconnect):
     http, _ = isolated_rag
-    headers, token = account(http)
+    headers, _ = account(http)
     upload(http, headers)
     chat_id = new_chat(http, headers)
     closed = Event()
@@ -479,7 +496,7 @@ def test_websocket_cancel_or_disconnect_stops_the_provider(isolated_rag, search_
 
     monkeypatch.setattr(llm_service, "get_llm", lambda _: Provider())
     body = {"chat_id": chat_id, "question": QUESTION, "request_id": str(uuid4())}
-    with http.websocket_connect(API + "/query/ws/query?token=" + token) as ws:
+    with websocket_query(http, headers, chat_id) as ws:
         ws.send_json(body)
         assert ws.receive_json()["mode"] == "native"
         assert ws.receive_json()["content"] == "Provisional"

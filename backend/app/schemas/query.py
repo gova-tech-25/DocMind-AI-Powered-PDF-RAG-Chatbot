@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import List, Literal, Optional
 from uuid import UUID
 
@@ -19,6 +20,15 @@ class QueryRequest(BaseModel):
     retrieval_k: Optional[int] = Field(None, ge=1, le=20)
     stream: bool = False
     request_id: UUID | None = None
+
+
+class WebSocketTicketRequest(BaseModel):
+    chat_id: str
+
+
+class WebSocketTicketResponse(BaseModel):
+    ticket: str
+    expires_at: datetime
 
 
 class QueryResponse(BaseModel):

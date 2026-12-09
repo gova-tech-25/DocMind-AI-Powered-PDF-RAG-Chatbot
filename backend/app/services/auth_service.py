@@ -44,6 +44,8 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 def create_access_token(
     subject: str,
     expires_delta: Optional[timedelta] = None,
+    *,
+    session_id: str | None = None,
 ) -> str:
     """Create a JWT access token."""
     if expires_delta:
@@ -54,6 +56,8 @@ def create_access_token(
         )
 
     to_encode = {"sub": subject, "exp": expire, "type": "access", "jti": uuid4().hex}
+    if session_id is not None:
+        to_encode["sid"] = session_id
     encoded_jwt = jwt.encode(to_encode, _settings.secret_key, algorithm=_settings.algorithm)
     return encoded_jwt
 
@@ -171,7 +175,7 @@ async def start_session(user: User) -> Token:
         "token_id": token_id,
         "expires_at": expires_at,
     })
-    return Token(access_token=create_access_token(subject), refresh_token=refresh)
+    return Token(access_token=create_access_token(subject, session_id=session_id), refresh_token=refresh)
 
 
 async def rotate_session(token: str) -> Token:
@@ -192,7 +196,7 @@ async def rotate_session(token: str) -> Token:
     )
     if result.modified_count != 1:
         raise ValueError("Refresh token has been revoked or already used")
-    return Token(access_token=create_access_token(subject), refresh_token=replacement)
+    return Token(access_token=create_access_token(subject, session_id=session_id), refresh_token=replacement)
 
 
 async def revoke_session(token: str) -> None:
