@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from app.api.v1 import api_router
 from app.config import get_settings
 from app.database import close_database, init_database
+from app.services.llm_service import warm_prompt_templates
 from app.services.provider_config import ProviderUnavailable
 from app.services.rag_service import get_embeddings
 from app.utils.logging import get_logger
@@ -34,6 +35,7 @@ async def _warm_embeddings(app: FastAPI) -> None:
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Handle application startup and shutdown."""
     logger.info("Starting up PDF RAG Chatbot API")
+    await asyncio.to_thread(warm_prompt_templates)
 
     try:
         await init_database()

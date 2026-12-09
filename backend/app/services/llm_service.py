@@ -58,6 +58,11 @@ def _prompts() -> tuple[ChatPromptTemplate, ChatPromptTemplate]:
     return ChatPromptTemplate.from_messages(_REWRITE_MESSAGES), ChatPromptTemplate.from_messages(_ANSWER_MESSAGES)
 
 
+def warm_prompt_templates() -> None:
+    """Build the provider-independent prompt templates before serving queries."""
+    _prompts()
+
+
 @dataclass(frozen=True)
 class GroundedAnswer:
     text: str

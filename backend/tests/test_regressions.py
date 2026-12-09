@@ -4,6 +4,7 @@ import io
 import subprocess
 import sys
 from pathlib import Path
+from threading import get_ident
 
 import pytest
 
@@ -170,6 +171,28 @@ async def test_lifespan_db_failure_raises_runtime(monkeypatch):
     with pytest.raises(RuntimeError):
         async with main_mod.lifespan(main_mod.app):
             pass  # pragma: no cover
+
+
+async def test_lifespan_warms_prompt_templates_before_serving(monkeypatch):
+    from app import main as main_mod
+
+    event_loop_thread = get_ident()
+    warmup_threads = []
+
+    async def noop(*args):
+        pass
+
+    def record_warmup():
+        warmup_threads.append(get_ident())
+
+    monkeypatch.setattr(main_mod, "warm_prompt_templates", record_warmup)
+    monkeypatch.setattr(main_mod, "init_database", noop)
+    monkeypatch.setattr(main_mod, "close_database", noop)
+    monkeypatch.setattr(main_mod, "_warm_embeddings", noop)
+
+    async with main_mod.lifespan(main_mod.create_application()):
+        assert len(warmup_threads) == 1
+        assert warmup_threads[0] != event_loop_thread
 
 
 # --- Uploads: None filename + extension checked before disk write ---
