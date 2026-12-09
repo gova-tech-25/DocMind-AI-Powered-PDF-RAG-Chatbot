@@ -12,7 +12,7 @@ from typing import List, Optional, Tuple, TYPE_CHECKING
 from chromadb.errors import NotFoundError
 from langchain_community.vectorstores.chroma import Chroma
 from langchain_core.documents import Document
-from PyPDF2 import PdfReader
+from pypdf import PdfReader
 
 from app.config import get_settings
 from app.core.exceptions import DocumentFailure

@@ -8,8 +8,8 @@ from threading import Event
 from bson import ObjectId
 from chromadb.api.models.Collection import Collection
 from fastapi import UploadFile
-from PyPDF2 import PdfReader, PdfWriter
-from PyPDF2.generic import DecodedStreamObject, DictionaryObject, NameObject, NumberObject
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, NumberObject
 import pytest
 
 from app.core.exceptions import DocumentFailure
@@ -48,8 +48,7 @@ def _image_only_pdf():
 
 
 def _encrypted_pdf():
-    writer = PdfWriter()
-    writer.append_pages_from_reader(PdfReader(str(FIXTURE)))
+    writer = PdfWriter(clone_from=PdfReader(str(FIXTURE)))
     writer.encrypt("synthetic")
     return _pdf_bytes(writer)
 

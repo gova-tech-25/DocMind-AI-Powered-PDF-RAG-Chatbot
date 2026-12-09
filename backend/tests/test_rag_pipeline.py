@@ -323,8 +323,8 @@ def test_older_citations_reload_without_migrating_records(isolated_rag):
 
 
 def _pdf(text):
-    from PyPDF2 import PdfWriter
-    from PyPDF2.generic import DecodedStreamObject, DictionaryObject, NameObject
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
     writer = PdfWriter()
     writer.add_blank_page(width=612, height=792)
