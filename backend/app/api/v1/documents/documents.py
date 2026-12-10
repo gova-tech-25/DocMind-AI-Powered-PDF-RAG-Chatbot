@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from pymongo.errors import PyMongoError
 
 from app.api.deps import get_user_document
+from app.core.admission import UploadRoute
 from app.core.exceptions import DocumentFailure
 from app.core.security import get_current_user
 from app.models import DocumentMeta, User
@@ -21,7 +22,7 @@ from app.schemas.document import (
 )
 from app.services.document_service import document_service, safe_filename
 
-router = APIRouter()
+router = APIRouter(route_class=UploadRoute)
 
 
 def _http_failure(exc: DocumentFailure) -> HTTPException:

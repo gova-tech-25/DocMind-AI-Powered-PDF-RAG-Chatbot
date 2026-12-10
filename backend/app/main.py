@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.v1 import api_router
 from app.config import get_settings
+from app.core.admission import RequestBodyLimitMiddleware, UploadAdmission
 from app.database import close_database, init_database
 from app.services.llm_service import warm_prompt_templates
 from app.services.provider_config import ProviderUnavailable
@@ -72,7 +73,10 @@ def create_application() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # CORS middleware
+    app.state.upload_admission = UploadAdmission(_settings)
+    app.add_middleware(RequestBodyLimitMiddleware, settings=_settings)
+
+    # CORS remains outside admission errors as well as successful responses.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_settings.cors_origins,

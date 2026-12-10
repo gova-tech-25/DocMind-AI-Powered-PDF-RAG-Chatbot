@@ -69,6 +69,14 @@ class Settings(BaseSettings):
     upload_dir: str = "./uploads"
     max_file_size_mb: int = 50
     allowed_extensions: Annotated[List[str], NoDecode] = [".pdf"]
+    single_upload_body_bytes: int = Field(52 * 1024 * 1024, ge=1)
+    batch_upload_body_bytes: int = Field(105 * 1024 * 1024, ge=1)
+    upload_max_files: int = Field(5, ge=1)
+    upload_max_fields: int = Field(5, ge=0)
+    upload_max_field_bytes: int = Field(16 * 1024, ge=1)
+    upload_max_concurrent: int = Field(2, ge=1)
+    upload_body_timeout_seconds: float = Field(120, gt=0, allow_inf_nan=False)
+    json_body_bytes: int = Field(1024 * 1024, ge=1)
 
     # Redis
     redis_url: Optional[str] = None
