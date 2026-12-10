@@ -25,7 +25,7 @@ dnspython==2.9.2
 durationpy==0.12
 ecdsa==0.19.2
 email-validator==2.3.0
-fastapi==0.128.2
+fastapi==0.166.0
 filelock==4.3.2
 filetype==1.2.0
 flatbuffers==25.12.19
@@ -120,7 +120,7 @@ pyproject-hooks==1.3.3
 python-dateutil==4.0.0
 python-dotenv==1.2.2
 python-jose==3.3.0
-python-multipart==0.0.22
+python-multipart==0.0.34
 pyyaml==6.0.4
 redis==5.0.1
 referencing==0.37.0
@@ -140,7 +140,7 @@ shellingham==1.5.4
 six==1.17.0
 sniffio==1.3.1
 sqlalchemy==2.1.9
-starlette==0.50.0
+starlette==1.10.0
 sympy==1.14.0
 tenacity==9.1.4
 threadpoolctl==3.8.0
