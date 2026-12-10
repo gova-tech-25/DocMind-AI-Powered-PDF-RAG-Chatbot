@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import os
+from pathlib import Path
 from typing import Annotated, List, Optional
 from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 import json
+
+
+def default_session_database() -> str:
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+    else:
+        base = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
+    return str(base / "DocMind" / "temporary" / "sessions.sqlite3")
 
 
 class Settings(BaseSettings):
@@ -78,6 +88,26 @@ class Settings(BaseSettings):
     upload_body_timeout_seconds: float = Field(120, gt=0, allow_inf_nan=False)
     json_body_bytes: int = Field(1024 * 1024, ge=1)
 
+    # Private anonymous-session foundation; account routes do not consume it yet.
+    anonymous_session_db_path: str = Field(default_factory=default_session_database)
+    anonymous_session_inactivity_seconds: int = Field(3600, ge=1, le=31_536_000)
+    anonymous_session_busy_timeout_ms: int = Field(250, ge=1, le=5000)
+    anonymous_session_allowed_origins: Annotated[List[str], NoDecode] = Field(default_factory=list)
+    anonymous_session_allow_insecure_local: bool = False
+    anonymous_session_max_requests: int = Field(8, ge=1, le=128)
+    anonymous_session_creations_per_minute: int = Field(30, ge=1, le=10000)
+    anonymous_session_activities_per_minute: int = Field(120, ge=1, le=10000)
+    anonymous_session_max_records: int = Field(10000, ge=1, le=1000000)
+    anonymous_session_sweep_seconds: float = Field(60, ge=0.05, le=3600, allow_inf_nan=False)
+    anonymous_session_cleanup_batch: int = Field(25, ge=1, le=1000)
+    anonymous_session_drain_seconds: float = Field(2, gt=0, le=30, allow_inf_nan=False)
+    anonymous_session_handler_seconds: float = Field(5, gt=0, le=30, allow_inf_nan=False)
+    anonymous_session_retry_seconds: float = Field(5, gt=0, le=3600, allow_inf_nan=False)
+    anonymous_session_retry_max_seconds: float = Field(3600, ge=3600, le=86400, allow_inf_nan=False)
+    anonymous_session_operation_limit: int = Field(128, ge=8, le=1024)
+    anonymous_session_operation_poll_seconds: float = Field(1, ge=0.05, le=60, allow_inf_nan=False)
+    anonymous_session_completed_retention_seconds: int = Field(86400, ge=3600, le=604800)
+
     # Redis
     redis_url: Optional[str] = None
 
@@ -91,6 +121,21 @@ class Settings(BaseSettings):
 
     # Logging
     log_level: str = "INFO"
+
+    @field_validator("anonymous_session_db_path")
+    @classmethod
+    def _session_database_outside_source(cls, value: str) -> str:
+        path = Path(value).expanduser()
+        if not path.is_absolute():
+            raise ValueError("Use an absolute anonymous-session database path outside source and synchronized storage")
+        path = path.resolve()
+        source = Path(__file__).resolve().parent
+        forbidden = [source, source.parent / "tests"]
+        if (source.parent.parent / ".git").exists():
+            forbidden.append(source.parent.parent)
+        if any(path.is_relative_to(root) for root in forbidden) or any("onedrive" in p.lower() for p in path.parts):
+            raise ValueError("Keep anonymous-session storage outside source and synchronized storage")
+        return str(path)
 
     @field_validator("llm_provider")
     @classmethod
@@ -112,7 +157,7 @@ class Settings(BaseSettings):
             raise ValueError("Set SECRET_KEY to a unique signing key of at least 32 characters")
         return value
 
-    @field_validator("cors_origins", "allowed_extensions", "ws_allowed_origins", mode="before")
+    @field_validator("cors_origins", "allowed_extensions", "ws_allowed_origins", "anonymous_session_allowed_origins", mode="before")
     @classmethod
     def _split_comma(cls, v):
         if isinstance(v, str):
@@ -125,7 +170,7 @@ class Settings(BaseSettings):
             return [s.strip() for s in v.split(",") if s.strip()]
         return v
 
-    @field_validator("ws_allowed_origins")
+    @field_validator("ws_allowed_origins", "anonymous_session_allowed_origins")
     @classmethod
     def _validate_ws_origins(cls, values: list[str]) -> list[str]:
         for value in values:

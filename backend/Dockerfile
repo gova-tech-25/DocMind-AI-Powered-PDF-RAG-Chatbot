@@ -18,7 +18,8 @@ RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Create application directory
-RUN mkdir -p /app/uploads /app/vectorstore /app/logs /app/model-cache
+RUN mkdir -p /app/uploads /app/vectorstore /app/logs /app/model-cache /app/temporary-sessions && \
+    chmod 700 /app/temporary-sessions
 
 # Copy application source code
 COPY app /app/app
@@ -28,7 +29,7 @@ RUN chown -R root:root /app
 
 # Create non-root user
 RUN useradd -m -u 1000 appuser && \
-    chown -R appuser:appuser /app/uploads /app/vectorstore /app/logs /app/model-cache
+    chown -R appuser:appuser /app/uploads /app/vectorstore /app/logs /app/model-cache /app/temporary-sessions
 
 # Switch to non-root user
 USER appuser

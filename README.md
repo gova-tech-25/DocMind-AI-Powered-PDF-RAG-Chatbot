@@ -282,6 +282,17 @@ The 1E comparison used five warm Chromium runs per version against nginx and the
 
 ### Document lifecycle
 
+The [anonymous-session foundation](docs/anonymous-sessions.md) initializes separate
+temporary SQLite metadata alongside existing accounts. Its [cookie lifecycle API](docs/anonymous-session-api.md)
+defaults to a one-hour inactivity timeout and requires exact configured origins.
+It does not change document/chat ownership: existing protected endpoints require accounts.
+
+The [ownership foundation](docs/ownership-foundation.md) defines typed server owner
+contexts, scoped resource/selection checks and namespaces for later storage integration.
+It exposes no anonymous document or query routes and migrates no account data.
+The [termination coordinator](docs/session-termination.md) adds durable cleanup
+claims and bounded cooperative cancellation for a single application process.
+
 `POST /api/v1/documents/upload` returns `201` and the READY document. The upload reader enforces the configured 50 MiB default while copying and checks the PDF signature and readability independently of the supplied MIME type. Unreadable, encrypted, and image-only PDFs get a safe error. Upload authorization now runs before multipart parsing, including requests made directly to the backend. Endpoint authorization runs again after receiving the body so an account disabled during an upload cannot start document processing.
 
 Admission counts actual streamed request bytes as well as checking Content-Length. Defaults are 52 MiB per single-upload body, 105 MiB per batch body and five PDFs per batch. Each form permits at most five non-file fields of 16 KiB each. The individual PDF limit remains 50 MiB; five maximum-size PDFs will not fit in one batch. Standard API bodies are limited to 1 MiB without limiting SSE response streaming.

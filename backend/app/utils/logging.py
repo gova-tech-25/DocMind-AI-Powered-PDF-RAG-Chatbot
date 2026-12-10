@@ -15,7 +15,7 @@ from app.config import get_settings
 
 _settings = get_settings()
 _WS_QUERY_STRING = re.compile(r'(/ws/(?:query|ticket))\?[^\s"\'<>]*')
-_CREDENTIAL_HEADER = re.compile(r"sec-websocket-protocol|(?:authorization|cookie):", re.IGNORECASE)
+_CREDENTIAL_HEADER = re.compile(r"sec-websocket-protocol|authorization|(?:set-)?cookie|x-docmind-csrf", re.IGNORECASE)
 _TICKET_PROTOCOL = re.compile(r"docmind\.ticket\.[A-Za-z0-9_-]+")
 
 
@@ -23,10 +23,12 @@ def _redact_asgi_scope(value):
     if not isinstance(value, Mapping):
         return value
     path = value.get("path")
-    if value.get("type") == "websocket" or (
+    if value.get("type") in {"http", "websocket"} or (
         isinstance(path, str) and path.endswith(("/ws/query", "/ws/ticket"))
     ):
         return {**value, "query_string": b"", "headers": "<omitted>", "subprotocols": "<omitted>"}
+    if value.get("type") in {"http.request", "http.response.start", "http.response.body"}:
+        return {key: "<omitted>" if key in {"headers", "body"} else item for key, item in value.items()}
     return value
 
 

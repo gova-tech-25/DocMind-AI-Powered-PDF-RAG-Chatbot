@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 from typing import AsyncGenerator
 
 from fastapi import FastAPI, Request
@@ -17,6 +18,12 @@ from app.database import close_database, init_database
 from app.services.llm_service import warm_prompt_templates
 from app.services.provider_config import ProviderUnavailable
 from app.services.rag_service import get_embeddings
+from app.sessions.repository import SessionRepository
+from app.sessions.service import AnonymousSessionService
+from app.sessions.http import SessionBoundaryMiddleware, SessionHTTPAdmission
+from app.sessions.authorization import SessionAuthorizer
+from app.sessions.operations import OperationCoordinator
+from app.sessions.lifecycle import SessionLifecycle
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -38,23 +45,53 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("Starting up PDF RAG Chatbot API")
     await asyncio.to_thread(warm_prompt_templates)
 
+    repository = SessionRepository(Path(_settings.anonymous_session_db_path),
+                                   busy_timeout_ms=_settings.anonymous_session_busy_timeout_ms)
+    app.state.anonymous_session_repository = repository
+    app.state.anonymous_sessions = AnonymousSessionService(
+        repository, inactivity_seconds=_settings.anonymous_session_inactivity_seconds,
+    )
+    warmup = None
+    lifecycle = None
     try:
-        await init_database()
-        logger.info("Database initialization completed")
-    except Exception as e:
-        logger.error("Failed to initialize database ({})", type(e).__name__)
-        raise RuntimeError("Database initialization failed") from None
-
-    app.state.embedding_status = "warming_up"
-    warmup = asyncio.create_task(_warm_embeddings(app))
-    try:
+        await repository.initialize()
+        try:
+            await init_database()
+            logger.info("Database initialization completed")
+        except Exception as e:
+            logger.error("Failed to initialize database ({})", type(e).__name__)
+            raise RuntimeError("Database initialization failed") from None
+        service = app.state.anonymous_sessions
+        operations = OperationCoordinator(SessionAuthorizer(service,_settings),
+            max_operations=_settings.anonymous_session_operation_limit,
+            poll_seconds=_settings.anonymous_session_operation_poll_seconds)
+        service.on_terminal = operations.terminate
+        lifecycle = SessionLifecycle(service,operations,
+            sweep_seconds=_settings.anonymous_session_sweep_seconds,
+            batch_size=_settings.anonymous_session_cleanup_batch,
+            drain_seconds=_settings.anonymous_session_drain_seconds,
+            handler_seconds=_settings.anonymous_session_handler_seconds,
+            retry_seconds=_settings.anonymous_session_retry_seconds,
+            retry_max_seconds=_settings.anonymous_session_retry_max_seconds,
+            retention_seconds=_settings.anonymous_session_completed_retention_seconds)
+        app.state.session_operations = operations
+        app.state.session_lifecycle = lifecycle
+        await lifecycle.start()
+        app.state.embedding_status = "warming_up"
+        warmup = asyncio.create_task(_warm_embeddings(app))
         yield
     finally:
-        warmup.cancel()
-        with suppress(asyncio.CancelledError):
-            await warmup
+        if lifecycle is not None:
+            await lifecycle.stop()
+        if warmup is not None:
+            warmup.cancel()
+            with suppress(asyncio.CancelledError):
+                await warmup
         logger.info("Shutting down PDF RAG Chatbot API")
-        await close_database()
+        try:
+            await close_database()
+        finally:
+            await repository.close()
 
 
 def create_application() -> FastAPI:
@@ -74,6 +111,7 @@ def create_application() -> FastAPI:
     )
 
     app.state.upload_admission = UploadAdmission(_settings)
+    app.state.session_http_admission = SessionHTTPAdmission(_settings)
     app.add_middleware(RequestBodyLimitMiddleware, settings=_settings)
 
     # CORS remains outside admission errors as well as successful responses.
@@ -91,6 +129,9 @@ def create_application() -> FastAPI:
             "User-Agent",
         ],
     )
+
+    # Session cookies have a separate exact CORS/transport/no-store policy.
+    app.add_middleware(SessionBoundaryMiddleware, settings=_settings)
 
     # Include API routers
     app.include_router(api_router, prefix=_settings.api_v1_prefix)

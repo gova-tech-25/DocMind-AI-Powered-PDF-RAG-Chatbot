@@ -50,6 +50,7 @@ jobs:
           printf '::add-mask::%s\n' "$SECRET_KEY"
           export UPLOAD_DIR="$RUNNER_TEMP/docmind-uploads"
           export CHROMA_PERSIST_DIR="$RUNNER_TEMP/docmind-chroma"
+          export ANONYMOUS_SESSION_DB_PATH="$RUNNER_TEMP/docmind-sessions/sessions.sqlite3"
           uvicorn app.main:app --host 127.0.0.1 > "$RUNNER_TEMP/docmind-backend.log" 2>&1 &
           backend_pid=$!
           trap 'kill "$backend_pid" 2>/dev/null || true' EXIT
