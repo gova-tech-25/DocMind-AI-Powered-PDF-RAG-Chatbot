@@ -125,6 +125,25 @@ class CleanupJournal:
     async def current(self, claim):
         return await self.repository._transaction(lambda db:self._valid(db,claim,self._now()))
 
+    async def reopen_unverified(self, *, limit=100):
+        """Older outcomes did not verify both physical stores."""
+        _limit(limit)
+
+        def reopen(db):
+            rows = db.execute("""SELECT j.owner_id FROM session_cleanup_jobs j
+                JOIN anonymous_sessions s USING(owner_id)
+                WHERE j.state='complete' AND j.outcome IN ('no_stores','legacy_complete')
+                  AND s.cleanup_state='complete' AND (s.expired_at IS NOT NULL OR s.revoked_at IS NOT NULL)
+                ORDER BY j.eligible_at,j.owner_id LIMIT ?""", (limit,)).fetchall()
+            now = self._now()
+            for row in rows:
+                owner_id = row["owner_id"]
+                db.execute("""UPDATE session_cleanup_jobs SET state='pending',outcome=NULL,
+                    next_attempt_at=MAX(eligible_at,?) WHERE owner_id=?""", (now, owner_id))
+                db.execute("UPDATE anonymous_sessions SET cleanup_state='pending' WHERE owner_id=?", (owner_id,))
+            return len(rows)
+        return await self.repository._transaction(reopen)
+
     async def retry(self, claim, failure: FailureCategory, *, base_seconds=5, max_seconds=3600):
         if type(failure) is not FailureCategory or not 0 < base_seconds <= max_seconds <= 86400:
             raise ValueError("Use sanitized failures and bounded retry delays.")
@@ -139,10 +158,26 @@ class CleanupJournal:
             return True
         return await self.repository._transaction(retry)
 
-    async def complete(self, claim, *, no_stores=False):
+    async def complete(self, claim, *, no_stores=False, remove_resources=False):
+        if remove_resources and no_stores:
+            raise ValueError("External resources must be verified before SQLite cleanup.")
+
         def complete(db):
             if not self._valid(db,claim,self._now()):
                 return False
+            if remove_resources:
+                # Foreign keys cascade to message payloads, citations, query replay
+                # envelopes and selections. Failure leaves the owner claim retryable.
+                db.execute("DELETE FROM temporary_conversations WHERE owner_id=?", (claim.owner_id,))
+                db.execute("DELETE FROM temporary_documents WHERE owner_id=?", (claim.owner_id,))
+            for table in ("temporary_documents", "temporary_conversations", "temporary_messages",
+                          "temporary_selections"):
+                if db.execute(f"SELECT 1 FROM {table} WHERE owner_id=? LIMIT 1",
+                              (claim.owner_id,)).fetchone():
+                    if remove_resources:
+                        from app.sessions.repository import SessionStoreUnavailable
+                        raise SessionStoreUnavailable()
+                    return False
             db.execute("""UPDATE session_cleanup_jobs SET state='complete',outcome=?,failure=NULL,
                           claim_token=NULL,lease_until=NULL WHERE owner_id=?""",
                        ('no_stores' if no_stores else 'verified_absent',claim.owner_id))
@@ -161,7 +196,7 @@ class CleanupJournal:
             return counts
         return await self.repository._transaction(diagnostics)
 
-    async def purge_completed(self, *, retention_seconds=86400, limit=100):
+    async def purge_completed(self, *, retention_seconds=86400, limit=100, require_verified=False):
         """Bound metadata retention, only after confirmed terminal cleanup.
 
         Retention is measured from terminal eligibility, not visitor activity.
@@ -175,8 +210,9 @@ class CleanupJournal:
             owners = db.execute("""SELECT j.owner_id FROM session_cleanup_jobs j
                      JOIN anonymous_sessions s USING(owner_id) WHERE j.state='complete'
                      AND s.cleanup_state='complete' AND j.eligible_at<=?
+                     AND (NOT ? OR j.outcome='verified_absent')
                      AND (s.expired_at IS NOT NULL OR s.revoked_at IS NOT NULL)
-                     ORDER BY j.eligible_at,j.owner_id LIMIT ?""",(cutoff,limit)).fetchall()
+                     ORDER BY j.eligible_at,j.owner_id LIMIT ?""",(cutoff,require_verified,limit)).fetchall()
             for row in owners:
                 db.execute("DELETE FROM session_cleanup_jobs WHERE owner_id=?",(row['owner_id'],))
                 db.execute("DELETE FROM anonymous_sessions WHERE owner_id=?",(row['owner_id'],))

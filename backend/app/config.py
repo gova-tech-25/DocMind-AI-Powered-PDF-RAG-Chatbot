@@ -107,6 +107,15 @@ class Settings(BaseSettings):
     anonymous_session_operation_limit: int = Field(128, ge=8, le=1024)
     anonymous_session_operation_poll_seconds: float = Field(1, ge=0.05, le=60, allow_inf_nan=False)
     anonymous_session_completed_retention_seconds: int = Field(86400, ge=3600, le=604800)
+    anonymous_pdf_enabled: bool = False
+    anonymous_index_enabled: bool = False
+    anonymous_conversations_enabled: bool = False
+    anonymous_query_enabled: bool = False
+    anonymous_generation_enabled: bool = False
+    anonymous_query_concurrency: int = Field(4, ge=1, le=8)
+    anonymous_generation_timeout_seconds: float = Field(45, ge=0.05, le=90)
+    anonymous_conversations_per_session: int = Field(100, ge=1, le=1000)
+    anonymous_pdf_root: str | None = None
 
     # Redis
     redis_url: Optional[str] = None

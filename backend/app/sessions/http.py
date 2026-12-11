@@ -161,8 +161,11 @@ class SessionBoundaryMiddleware:
         self.app = app
         self.settings = settings
         self.prefix = settings.api_v1_prefix.rstrip("/") + "/session"
+        methods = ["GET", "POST", "DELETE"]
+        if settings.anonymous_conversations_enabled:
+            methods.extend(["PATCH", "PUT"])
         self.cors = CORSMiddleware(self._without_parent_cors, allow_origins=settings.anonymous_session_allowed_origins,
-                                   allow_credentials=True, allow_methods=["GET", "POST", "DELETE"],
+                                   allow_credentials=True, allow_methods=methods,
                                    allow_headers=[CSRF_HEADER], max_age=0)
 
     async def _without_parent_cors(self, scope, receive, send):
@@ -175,7 +178,16 @@ class SessionBoundaryMiddleware:
 
     def _validate(self, request: Request):
         validate_session_request(request, self.settings)
-        if request.scope.get("query_string"):
+        document_listing = (self.settings.anonymous_pdf_enabled and request.method == "GET"
+                            and request.url.path.rstrip("/") == self.prefix + "/documents")
+        conversation_listing = (
+            self.settings.anonymous_conversations_enabled and request.method == "GET"
+            and re.fullmatch(re.escape(self.prefix) + r"/conversations(?:/chat_[0-9a-f]{32}/messages)?",
+                             request.url.path) is not None
+            and set(request.query_params) <= {"after", "limit"}
+            and len(request.query_params.multi_items()) == len(request.query_params)
+        )
+        if request.scope.get("query_string") and not (document_listing or conversation_listing):
             raise error(400, "session_request", "Use only the protected session cookie.")
 
     async def __call__(self, scope, receive, send):

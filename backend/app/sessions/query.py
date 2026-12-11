@@ -1,0 +1,225 @@
+"""Anonymous retrieval and completed turns within one verified session scope."""
+
+import asyncio
+import hashlib
+import json
+from contextlib import aclosing, contextmanager, suppress
+from dataclasses import asdict
+
+from anyio import CancelScope, fail_after
+from fastapi import HTTPException
+
+from app.services import llm_service
+from app.services.provider_config import ProviderUnavailable
+from app.sessions.http import error
+from app.sessions.repository import SessionStoreUnavailable
+from app.sessions.resources import ResourceConflict, SelectionRepository
+from app.sessions.vector_index import FINGERPRINT, MAX_CHUNKS, IndexMissing, IndexUnavailable
+
+
+TOP_K = 4
+MAX_SELECTED = 16
+MAX_SELECTED_CHUNKS = 16384
+MAX_ANSWER = 4000
+
+
+class QueryCancelled(Exception):
+    """The transport disconnected before the commit guard."""
+
+
+def _fingerprint(value):
+    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _eligible(snapshot):
+    if not snapshot:
+        raise error(409, "empty_selection", "Select an indexed PDF before querying.")
+    if len(snapshot) > MAX_SELECTED:
+        raise error(409, "selection_limit", "Select at most 16 documents for querying.")
+    if any(row.status != "ready" or row.index_version != FINGERPRINT or row.page_count < 1
+           or not 1 <= row.chunk_count <= MAX_CHUNKS for row in snapshot):
+        raise error(409, "selection_unavailable", "A selected document is unavailable for querying.")
+    if sum(row.chunk_count for row in snapshot) > MAX_SELECTED_CHUNKS:
+        raise error(409, "selection_limit", "The selected indexes are too large for one query.")
+
+
+class SessionQueries:
+    def __init__(self, *, concurrency, generation_timeout):
+        self._active = set()
+        self.concurrency = concurrency
+        self.generation_timeout = generation_timeout
+
+    @contextmanager
+    def claim(self, owner, conversation, request_id):
+        key = (owner.owner_id, conversation, request_id)
+        if key in self._active:
+            raise error(409, "query_in_flight", "This request is already running.")
+        if len(self._active) >= self.concurrency:
+            raise error(503, "query_capacity", "Anonymous queries are busy.", retry=1)
+        self._active.add(key)
+        try:
+            yield
+        finally:
+            self._active.remove(key)
+
+    async def _answer(self, operation, factory, question, history, evidence):
+        if not evidence:
+            return llm_service.GroundedAnswer(llm_service.INSUFFICIENT_EVIDENCE, []), None
+        scope = CancelScope()
+
+        async def stop_on_termination():
+            await operation.cancelled.wait()
+            scope.cancel()
+
+        watcher = asyncio.create_task(stop_on_termination())
+        try:
+            with scope:
+                with fail_after(self.generation_timeout):
+                    provider = factory()
+                    prepared = llm_service.prepare_selected_answer(question, history, evidence, provider)
+                    delivery = llm_service.streaming_mode(prepared)
+                    pieces, length = [], 0
+                    async with aclosing(llm_service.stream_answer_text(prepared, native=delivery == "native")) as stream:
+                        async for text in stream:
+                            length += len(text)
+                            if length > MAX_ANSWER or "\0" in text:
+                                raise ProviderUnavailable("Generation output exceeds the supported bounds.")
+                            pieces.append(text)
+                    answer = "".join(pieces).strip()
+                    if not answer:
+                        raise ProviderUnavailable("Generation returned no text.")
+                    return llm_service.validate_answer(answer, evidence), delivery
+            await operation.checkpoint()
+            raise QueryCancelled()
+        except (TimeoutError, HTTPException, QueryCancelled):
+            raise
+        except Exception:
+            raise ProviderUnavailable("Generation did not complete.") from None
+        finally:
+            watcher.cancel()
+            with CancelScope(shield=True), suppress(asyncio.CancelledError):
+                await watcher
+
+    async def _execute(self, app, operation, conversation, request_id, question, mode, cancelled, snapshot):
+        sessions = app.state
+        messages, selections = sessions.session_messages, sessions.session_selections
+        owner = await operation.checkpoint()
+        saved = await messages.find_turn(owner, conversation, request_id)
+        request_fingerprint = _fingerprint({
+            "schema": 1, "question": question, "mode": mode, "top_k": TOP_K,
+            "selection": [asdict(row) for row in snapshot],
+        })
+        if saved:
+            query = saved[-1].get("query_state")
+            if len(saved) != 2 or query is None or query["request"] != request_fingerprint:
+                raise ResourceConflict()
+            _eligible(snapshot)
+            return saved, True
+        _eligible(snapshot)
+        history = await messages.recent_questions(owner, conversation) if mode == "generation" else []
+        vector = await sessions.session_index.embed_question(question)
+        owner = await operation.checkpoint()
+        if await selections.snapshot(owner, conversation) != snapshot:
+            raise error(409, "selection_changed", "The selected documents changed during this request.")
+        result = await sessions.session_index.probe(operation, conversation, vector, limit=TOP_K, snapshot=snapshot)
+        owner = await operation.checkpoint()
+        evidence = await sessions.session_index.pdfs._io(
+            sessions.session_index.rank, owner, snapshot, result, limit=TOP_K)
+        await operation.checkpoint()
+        if await selections.snapshot(owner, conversation) != snapshot:
+            raise error(409, "selection_changed", "The selected documents changed during this request.")
+
+        delivery = None
+        passages = []
+        answer = None
+        if mode == "generation":
+            generated, delivery = await self._answer(
+                operation, sessions.session_query_provider_factory, question, history, evidence)
+            answer, citations = generated.text, generated.sources
+            content = answer
+        else:
+            citations = [item.citation() for item in evidence]
+            passages = [asdict(item) for item in evidence]
+            content = "\n\n".join(f"[{item.source_id}] {item.text}" for item in evidence) or "No passages retrieved."
+
+        query = {"request": request_fingerprint, "execution": _fingerprint({
+            "request": request_fingerprint, "history": history,
+        }), "result": {
+            "mode": mode, "outcome": "evidence" if evidence else "no_evidence",
+            "delivery": "retrieval" if mode == "retrieval" else "buffered",
+            "provider_delivery": delivery, "distance_metric": "squared_l2",
+            "answer": answer, "passages": passages,
+            "citations": [c.model_dump(mode="json") for c in citations],
+        }}
+
+        def selection_guard(db, key):
+            if SelectionRepository.read_snapshot(db, key, conversation) != snapshot:
+                raise error(409, "selection_changed", "The selected documents changed during this request.")
+
+        def commit_guard():
+            if cancelled.is_set():
+                raise QueryCancelled()
+
+        owner = await operation.checkpoint()
+        commit_guard()
+        # Join any started SQLite write. The worker checks disconnect again immediately
+        # before releasing the savepoint. Authorization and selection are checked in SQL.
+        with CancelScope(shield=True):
+            saved = await messages.save_turn(
+                owner, conversation, request_id, question=question, answer=content, citations=citations,
+                query_state=query, selection_guard=selection_guard, commit_guard=commit_guard)
+        return saved, False
+
+    async def events(self, app, owner, conversation, request_id, question, mode, cancelled):
+        def event(kind, **data):
+            return {"type": kind, "request_id": request_id, "mode": mode, **data}
+
+        def failure(code, message):
+            return event("error", code=code, message=message)
+
+        try:
+            with self.claim(owner, conversation, request_id):
+                async with app.state.session_operations.register(owner) as operation:
+                    yield event("start")
+                    selections = app.state.session_selections
+                    snapshot = await selections.snapshot(await operation.checkpoint(), conversation)
+                    saved, replayed = await self._execute(
+                        app, operation, conversation, request_id, question, mode, cancelled, snapshot)
+
+                    async def authorize_delivery():
+                        if cancelled.is_set():
+                            raise QueryCancelled()
+                        if await selections.snapshot(await operation.checkpoint(), conversation) != snapshot:
+                            raise error(409, "selection_changed", "The selected documents changed during this request.")
+                        if cancelled.is_set():
+                            raise QueryCancelled()
+
+                    await authorize_delivery()
+                    yield event("response", replayed=replayed, result=saved[-1]["query_state"]["result"])
+                    await authorize_delivery()
+                    yield event("complete", replayed=replayed, turn=[
+                        {key: row[key] for key in ("id", "role", "content", "created_at")} for row in saved
+                    ])
+        except QueryCancelled:
+            yield event("cancelled")
+        except ResourceConflict:
+            yield failure("request_conflict", "This request ID was used for different query inputs.")
+        except IndexMissing:
+            yield failure("index_missing", "The selected index is missing.")
+        except IndexUnavailable:
+            yield failure("index_unavailable", "The selected index cannot serve this query.")
+        except TimeoutError:
+            yield failure("generation_timeout", "Generation timed out.")
+        except ProviderUnavailable:
+            yield failure("generation_unavailable", "Generation did not complete.")
+        except HTTPException as exc:
+            detail = exc.detail
+            if isinstance(detail, dict) and "code" in detail and "message" in detail:
+                yield failure(detail["code"], detail["message"])
+            else:
+                yield failure("query_unavailable", "The query could not be completed.")
+        except SessionStoreUnavailable:
+            yield failure("session_store_unavailable", "Session storage is temporarily unavailable.")
+        except Exception:
+            yield failure("query_unavailable", "The query could not be completed.")

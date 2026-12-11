@@ -169,7 +169,7 @@ async def test_v1_migration_backfills_terminal_obligation_without_changing_sessi
     await repo.initialize()
     try:
         with sqlite3.connect(path) as db:
-            assert db.execute('PRAGMA user_version').fetchone()[0]==2
+            assert db.execute('PRAGMA user_version').fetchone()[0]==4
             assert db.execute('SELECT state,attempts FROM session_cleanup_jobs').fetchone()==('pending',0)
             assert len(db.execute('PRAGMA table_info(anonymous_sessions)').fetchall())==9
     finally:await repo.close()

@@ -51,7 +51,8 @@ class CleanupFailure(Exception):
 class SessionLifecycle:
     def __init__(self, service, operations, *, sweep_seconds=60, batch_size=25,
                  drain_seconds=2, handler_seconds=5, retry_seconds=5, retry_max_seconds=3600,
-                 handlers=(), required_stores=frozenset(), wait=asyncio.sleep, retention_seconds=86400):
+                 handlers=(), required_stores=frozenset(), wait=asyncio.sleep, retention_seconds=86400,
+                 remove_resources=False):
         if (not 0.05 <= sweep_seconds <= 3600 or type(batch_size) is not int or not 1 <= batch_size <= 1000
                 or not 0 < drain_seconds <= 30 or not 0 < handler_seconds <= 30
                 or not 0 < retry_seconds <= retry_max_seconds <= 86400 or not 3600 <= retention_seconds <= 604800):
@@ -71,6 +72,9 @@ class SessionLifecycle:
         self.retry_seconds = retry_seconds
         self.retry_max_seconds = retry_max_seconds
         self.handlers = tuple(handlers)  # Explicit order is the adapter contract.
+        self.remove_resources = remove_resources
+        if remove_resources and not {ResourceStore.PDF, ResourceStore.VECTOR} <= set(stores):
+            raise ValueError("SQLite cleanup requires both external storage checks.")
         self.wait = wait
         self.retention_seconds = retention_seconds
         self.lease_seconds = max(30,math.ceil(drain_seconds+2*handler_seconds*len(handlers)+5))
@@ -79,7 +83,8 @@ class SessionLifecycle:
         self._tasks = []
         self._handlers_running = {}  # Task references only; never copied resource contents.
         self._counts = {key:0 for key in ('sweeps','overlap_skipped','expiration_candidates','recovered','claims',
-                                         'completed','retries','storage_failures','handler_failures','purged')}
+                                         'completed','retries','storage_failures','handler_failures','purged',
+                                         'reopened_unverified')}
 
     def _count(self, key, amount=1):
         self._counts[key] = min(self._counts[key]+amount,2**63-1)
@@ -121,8 +126,9 @@ class SessionLifecycle:
         try:
             if not await self.journal.current(claim):
                 return False
-            # A previously timed-out handler can still be running. Do not overlap.
-            if claim.owner_id in self._handlers_running.values():
+            # A previously timed-out handler can still be running. Bound
+            # external cleanup to one worker, even across distinct owners.
+            if self._handlers_running:
                 raise CleanupFailure(FailureCategory.DRAIN)
             if not await self.operations.cancel_and_drain(claim.owner_id,timeout=self.drain_seconds):
                 raise CleanupFailure(FailureCategory.DRAIN)
@@ -140,13 +146,24 @@ class SessionLifecycle:
                     raise CleanupFailure(FailureCategory.SHUTDOWN)
                 if await self._bounded_handler(claim,handler.verify_absent(target)) is not True:
                     raise CleanupFailure(FailureCategory.VERIFY)
-            completed = await self.journal.complete(claim,no_stores=not self.handlers)
+            completed = await self.journal.complete(claim, no_stores=not self.handlers,
+                                                    remove_resources=self.remove_resources)
             if completed:
                 self._count('completed')
+            elif await self.journal.retry(claim, FailureCategory.VERIFY,
+                                          base_seconds=self.retry_seconds,
+                                          max_seconds=self.retry_max_seconds):
+                self._count('retries')
             return completed
         except CleanupFailure as failure:
             self._count('handler_failures')
             if await self.journal.retry(claim,failure.category,base_seconds=self.retry_seconds,
+                                        max_seconds=self.retry_max_seconds):
+                self._count('retries')
+            return False
+        except SessionStoreUnavailable:
+            self._count('storage_failures')
+            if await self.journal.retry(claim, FailureCategory.HANDLER, base_seconds=self.retry_seconds,
                                         max_seconds=self.retry_max_seconds):
                 self._count('retries')
             return False
@@ -165,6 +182,8 @@ class SessionLifecycle:
         async with self._sweep_lock:
             self._count('sweeps')
             try:
+                if self.remove_resources:
+                    self._count('reopened_unverified', await self.journal.reopen_unverified(limit=self.batch_size))
                 self._count('recovered',await self.journal.recover(limit=self.batch_size,retry_seconds=self.retry_seconds))
                 candidates = await self.service.expired_sessions(limit=self.batch_size)
                 self._count('expiration_candidates',len(candidates))
@@ -178,8 +197,11 @@ class SessionLifecycle:
                         break
                     self._count('claims')
                     await self.attempt(claim)
+                    if self._handlers_running:
+                        break
                 self._count('purged',await self.journal.purge_completed(
-                    retention_seconds=self.retention_seconds,limit=self.batch_size))
+                    retention_seconds=self.retention_seconds,limit=self.batch_size,
+                    require_verified=self.remove_resources))
                 logger.info("Anonymous lifecycle sweep: {}",self.diagnostics())
                 return True
             except SessionStoreUnavailable:
@@ -190,7 +212,11 @@ class SessionLifecycle:
     async def _monitor(self):
         while not self._stopping:
             await self.wait(self.sweep_seconds)
-            await self.sweep()
+            try:
+                await self.sweep()
+            except Exception:
+                self._count('handler_failures')
+                logger.warning("Anonymous lifecycle sweep interrupted; obligations retained")
 
     async def start(self):
         if self._tasks or self._stopping:
@@ -200,6 +226,7 @@ class SessionLifecycle:
 
     async def stop(self):
         self._stopping = True
+        pending = set()
         for task in self._tasks:
             task.cancel()
         if self._tasks:
@@ -213,4 +240,4 @@ class SessionLifecycle:
         for task in tuple(self._handlers_running):
             task.cancel()
         logger.info("Anonymous lifecycle shutdown: {}",self.diagnostics())
-        return drained and not self._handlers_running
+        return drained and not self._handlers_running and not pending

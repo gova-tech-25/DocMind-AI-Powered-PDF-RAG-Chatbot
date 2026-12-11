@@ -81,15 +81,23 @@ def _resource_id(value: str) -> str:
 
 def _owner_hash(owner: OwnerContext) -> str:
     require_identity(owner)
-    return hashlib.sha256(b"DocMind owner namespace v1\0" + owner.owner_type.value.encode()
-                          + b"\0" + owner.owner_id.encode()).hexdigest()
+    return _identity_hash(owner.owner_type, owner.owner_id)
+
+
+def _identity_hash(owner_type: OwnerType, owner_id: str) -> str:
+    return hashlib.sha256(b"DocMind owner namespace v1\0" + owner_type.value.encode()
+                          + b"\0" + owner_id.encode()).hexdigest()
+
+
+def _storage_namespace(owner_type: OwnerType, owner_id: str, kind: ResourceKind) -> str:
+    return f"dm_v1_{owner_type.value}_{_identity_hash(owner_type, owner_id)}_{kind.value}_v1"
 
 
 def namespace(owner: OwnerContext, kind: ResourceKind, *, clock=utc_now) -> str:
     require_current(owner, clock=clock)
     if type(kind) is not ResourceKind:
         raise ValueError("Use a server-selected resource kind.")
-    return f"dm_v1_{owner.owner_type.value}_{_owner_hash(owner)}_{kind.value}_v1"
+    return _storage_namespace(owner.owner_type, owner.owner_id, kind)
 
 
 @dataclass(frozen=True, slots=True)

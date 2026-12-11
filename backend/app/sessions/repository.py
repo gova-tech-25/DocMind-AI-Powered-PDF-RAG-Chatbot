@@ -113,6 +113,9 @@ class SessionRepository:
                                      isolation_level=None, check_same_thread=False)
         try:
             connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys = ON")
+            if connection.execute("PRAGMA foreign_keys").fetchone()[0] != 1:
+                raise sqlite3.OperationalError("Foreign-key enforcement unavailable")
             connection.execute(f"PRAGMA busy_timeout = {self.busy_timeout_ms}")
             connection.execute("PRAGMA synchronous = FULL")
             return connection
@@ -157,8 +160,23 @@ class SessionRepository:
                                 from app.sessions.journal import migrate
                                 migrate(db)
                                 db.execute("PRAGMA user_version=2")
-                            elif version != 2:
+                                version = 2
+                            if version == 2:
+                                from app.sessions.resource_schema import migrate_resources
+                                migrate_resources(db)
+                                db.execute("PRAGMA user_version=3")
+                                version = 3
+                            if version == 3:
+                                db.execute("""ALTER TABLE temporary_messages ADD COLUMN query_state TEXT
+                                    CHECK(query_state IS NULL OR (role='assistant' AND length(query_state)<=65536))""")
+                                db.execute("PRAGMA user_version=4")
+                            elif version != 4:
                                 raise sqlite3.DatabaseError("Unsupported session schema")
+                            for table in ("temporary_documents", "temporary_conversations",
+                                          "temporary_messages", "temporary_selections"):
+                                db.execute(f"SELECT owner_id FROM {table} LIMIT 0")
+                            if db.execute("PRAGMA foreign_key_check").fetchone():
+                                raise sqlite3.DatabaseError("Invalid temporary ownership links")
                             db.execute("SELECT owner_id, credential_digest, created_at, last_activity_at, expires_at, expired_at, revoked_at, cleanup_state, cleanup_eligible_at FROM anonymous_sessions LIMIT 0")
                             db.execute("SELECT owner_id,state,eligible_at,attempts,next_attempt_at,failure,claim_token,lease_until,outcome FROM session_cleanup_jobs LIMIT 0")
                             db.commit()
@@ -290,7 +308,7 @@ class SessionRepository:
             return [_model(row) for row in rows]
         return await self._transaction(candidates)
 
-    async def fenced_write(self, owner, clock, mutation):
+    async def fenced_write(self, owner, clock, mutation, *, commit_guard=None):
         """Trusted synchronous adapter only; scope its SQL by the supplied owner ID.
 
         Active-session check and resource mutation share BEGIN IMMEDIATE. This
@@ -327,6 +345,8 @@ class SessionRepository:
                 db.execute("RELEASE protected_resource_write")
                 self._expire(db,final_now,owner.owner_id,column="owner_id")
                 return False,None
+            if commit_guard is not None:
+                commit_guard()
             db.execute("RELEASE protected_resource_write")
             return True,result
         active,result = await self._transaction(write)

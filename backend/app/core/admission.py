@@ -136,6 +136,9 @@ class UploadAdmission:
 
 
 class UploadRoute(APIRoute):
+    async def authorize_upload(self, request: Request, admission: UploadAdmission):
+        await admission.authorize(request)
+
     def get_route_handler(self):
         original = super().get_route_handler()
         if "POST" not in self.methods or self.path.rsplit("/", 1)[-1] not in {"upload", "upload-multi"}:
@@ -152,7 +155,7 @@ class UploadRoute(APIRoute):
                 raise rejection(413, "request_too_large", "The request body exceeds the configured limit.")
             with admission.claim():
                 try:
-                    await admission.authorize(request)
+                    await self.authorize_upload(request, admission)
                 except PyMongoError:
                     raise rejection(503, "authorization_unavailable", "Authorization is temporarily unavailable.") from None
                 content_type, _ = parse_options_header(request.headers.get("content-type", ""))
@@ -206,6 +209,7 @@ class RequestBodyLimitMiddleware:
         prefix = self.settings.api_v1_prefix.rstrip("/")
         upload = scope["method"] == "POST" and path.rstrip("/") in {
             prefix + "/documents/upload", prefix + "/documents/upload-multi",
+            prefix + "/session/documents/upload", prefix + "/session/documents/upload-multi",
         }
         if not (path == prefix or path.startswith(prefix + "/")) or upload:
             return await self.app(scope, receive, send)
