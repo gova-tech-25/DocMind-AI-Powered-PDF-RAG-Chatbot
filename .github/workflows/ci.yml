@@ -2,22 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, v1-anonymous]
   pull_request:
 
 jobs:
   backend:
     name: Backend tests
     runs-on: ubuntu-latest
-    services:
-      mongodb:
-        image: mongo:7
-        ports:
-          - 27017:27017
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
     steps:
       - uses: actions/checkout@v4
 
@@ -41,10 +32,6 @@ jobs:
         working-directory: backend
         env:
           BACKEND_URL: http://127.0.0.1:8000
-          DOCMIND_AUTH_TEST_URL: http://127.0.0.1:8000
-          DOCMIND_RAG_TEST_MONGODB_URI: mongodb://127.0.0.1:27017
-          MONGODB_DB: docmind_ci_test
-          REDIS_URL: redis://127.0.0.1:6379/0
         run: |
           export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
           printf '::add-mask::%s\n' "$SECRET_KEY"

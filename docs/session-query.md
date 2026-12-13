@@ -22,7 +22,7 @@ in this path.
 | R2.3 MiniLM and Chroma | Reuses the pinned embedding worker, one private owned collection and the dense filtered probe |
 | Shared evidence context and citation validation | Encodes untrusted passage text and maps answer citations only to authorized sources |
 
-The account REST, SSE and WebSocket routes continue to use account
+The account REST and SSE routes continue to use account
 authorization, account collections and their existing query preparation.
 
 ## HTTP and SSE contract

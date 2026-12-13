@@ -2,7 +2,7 @@
 
 A privacy-oriented document intelligence system using anonymous sessions, local embeddings, temporary document storage and retrieval-augmented generation.
 
-**V1 is under active development.** The anonymous backend passed controlled local integration verification. The browser UI still uses account routes, the anonymous resource APIs are disabled by default, and the frontend migration and legacy backend removal are pending. Public deployment has not been approved.
+**V1 is under active development.** The anonymous backend passed controlled local integration verification. The frontend shows the account-retirement transition, and anonymous resource routes are opt-in for local verification. Public deployment remains outside the verified scope.
 
 ## Contents
 
@@ -21,58 +21,43 @@ A privacy-oriented document intelligence system using anonymous sessions, local 
 
 DocMind retrieves relevant passages from uploaded PDFs and returns page references. Retrieval-augmented generation (RAG) gives an optional model bounded evidence from the selected documents so readers can check the answer against the source. Retrieval-only mode returns the evidence directly.
 
-The project is moving from permanent user accounts toward temporary document workspaces. An explicit anonymous session gives a visitor a private place to work without creating a long-lived account. Expiration and revocation bound access, and cleanup removes session resources asynchronously. Local embeddings keep document and query vectors on the host and reduce reliance on external inference services.
+DocMind uses temporary document workspaces. An explicit anonymous session gives a visitor a private place to work without creating a long-lived account. Expiration and revocation bound access, and cleanup removes session resources asynchronously. Local embeddings keep document and query vectors on the host and reduce reliance on external inference services.
 
 | Verified anonymous backend capability | Behavior |
 | --- | --- |
 | Session access | Explicit creation, a server-issued secure cookie over HTTPS, exact Origin checks and CSRF protection for existing-session mutations. An active session can be restored after browser refresh or an application restart with its storage retained. |
 | PDFs and indexing | Upload multiple owner-scoped PDFs. An explicit indexing request extracts page text, chunks it, computes local MiniLM embeddings and verifies the private Chroma index before the document becomes READY. |
 | Conversations | A session can hold multiple temporary conversations, each with its own ordered selection of documents. |
-| Query and persistence | Dense retrieval searches eligible selected documents. Retrieval-only mode is the default. Optional trusted local generation returns buffered output with validated citation IDs. SSE delivers responses with original page references after the completed turn is saved atomically in SQLite. Matching completed requests can be replayed. |
+| Query and persistence | Dense retrieval searches eligible selected documents. Retrieval-only mode is the default. Optional trusted local generation uses checked evidence and validated citation IDs. SSE delivers responses with original page references after the completed turn is saved atomically in SQLite. Matching completed requests can be replayed. |
 | Resource lifecycle | Inactivity expiry or Clear Session cuts off access. The durable cleanup worker drains operations, removes owned resources, retries failed obligations and resumes interrupted work after restart. |
 
-The shipped React UI still exposes account sign-in, documents and chat. The anonymous workflow was verified through backend APIs and browser integration harnesses. The corresponding public UI is pending.
+The anonymous workflow is available through the opted-in backend API and was verified through local browser integration harnesses. The React frontend shows the account-retirement transition.
 
 ## Architecture
 
-### Current transitional implementation
-
-The two paths coexist in one FastAPI process and use separate resource namespaces. MongoDB remains required at startup and for readiness. Redis reports optional readiness diagnostics. The existing JWT account routes, account Chroma storage and ticket-authenticated WebSocket query remain present.
+Docker Compose runs the FastAPI backend and the React transition shell served by nginx. Backend traffic stays on the private Compose network. The trusted HTTPS overlay binds ingress to loopback and supplies the exact nginx proxy address. Anonymous cookie, Origin, CSRF and request-admission checks run before expensive resource work.
 
 ```mermaid
 flowchart LR
-    UI["React UI: current account experience"] --> Ingress["nginx or Vite proxy"]
+    Browser["React transition shell"] --> Ingress["Loopback nginx"]
     Client["Opt-in anonymous API client"] --> Ingress
-    Ingress --> API["FastAPI"]
-    API --> Account["Account API: JWT, REST, SSE and WebSocket tickets"]
-    Account --> Mongo["MongoDB via Beanie and PyMongo"]
-    Account --> AccountStore["Account uploads and account Chroma"]
-    API --> Ready["Readiness diagnostics"]
-    Ready --> Redis["Optional Redis diagnostic"]
-    API --> Auth["Anonymous session cookie, Origin and CSRF"]
-    Auth --> SQL["Private SQLite: registry, resources, turns and journal"]
-    Auth --> PDFs["Private PDF filesystem"]
-    PDFs --> Ingest["PDF extraction and page-aware ingestion"]
-    Ingest --> MiniLM["Pinned local MiniLM for indexing"]
-    MiniLM --> Vectors["Session-owned Chroma collections"]
-    Auth --> Query["Selected-document retrieval"]
-    Query --> QueryModel["Pinned local MiniLM for question embeddings"]
-    QueryModel --> Match["Filter and rank selected chunks"]
-    Vectors --> Match
-    Match --> Generate["Optional trusted local generation"]
-    Match --> Save["Verified completed-turn transaction"]
-    Generate --> Save
-    Save --> SQL
-    Save --> SSE["SSE response and completion"]
-    SSE --> Client
-    SQL --> Clean["Durable cleanup worker"]
-    Clean --> PDFs
-    Clean --> Vectors
+    Ingress --> API["FastAPI session and resource API"]
+    API --> Metadata["Private SQLite: sessions, turns and cleanup journal"]
+    API --> PDFs["Private PDF filesystem"]
+    PDFs --> Index["pypdf and pinned local MiniLM"]
+    Index --> Vectors["Owner-scoped Chroma"]
+    Vectors --> Retrieval["Selected-document retrieval"]
+    Retrieval --> Turns["Verified SQLite turn commit"]
+    Retrieval --> Local["Optional trusted local generation"]
+    Local --> Turns
+    Turns --> Stream["SSE response and completion"]
+    Stream --> Client
+    Metadata --> Cleanup["Durable cleanup and restart recovery"]
+    Cleanup --> PDFs
+    Cleanup --> Vectors
 ```
 
-### Intended anonymous-only V1
-
-The planned React workspace will use the anonymous cookie and SSE APIs directly. The target backend retains FastAPI, private SQLite, PDF storage, local MiniLM, Chroma and the cleanup worker behind nginx. Retiring legacy account routes, JWT sessions, MongoDB, Beanie, Redis diagnostics and WebSockets requires separate migration work and an approved data-preservation plan. The production frontend migration is still pending.
+Account routes, JWT sessions, the application WebSocket route and its ticket store, MongoDB, Beanie, PyMongo and Redis have been retired from the active backend. Existing account storage and historical volumes remain preserved. Uvicorn and other installed dependencies can still use their own WebSocket libraries. The planned anonymous workspace belongs to R7. The current UI shows the transition notice and clears old account credentials from browser storage.
 
 ## RAG pipeline
 
@@ -140,29 +125,23 @@ Access denial takes effect before asynchronous physical cleanup completes. SQLit
 
 ## Technology stack
 
-| Layer | Current development stack |
+| Layer | Local development stack |
 | --- | --- |
-| Frontend | React 18.3.1, TypeScript 5.9.3, Vite 5.4.21, Tailwind CSS, TanStack Query, Axios and React Router |
-| Backend | Python 3.13, FastAPI 0.166.0, Pydantic 2.13.4, Uvicorn and SQLite |
-| Transitional account dependencies | MongoDB 7, Beanie 2.0.0, PyMongo, JWT and optional Redis diagnostics |
-| PDF and retrieval | pypdf 7.3.1, sentence-transformers 5.6.1, local MiniLM and ChromaDB 1.5.9 |
-| Provider adapters | Ollama, Gemini, Groq and Hugging Face for the account path. Anonymous generation uses an explicitly supplied trusted local provider factory. |
-| Infrastructure and tests | Docker Compose, nginx, trusted TLS ingress, SSE, pytest 8.2.1, Playwright 1.62.1 and local integration harnesses |
+| Frontend | React, TypeScript, Vite, Tailwind CSS and React Router |
+| Backend | Python 3.13, FastAPI, Pydantic Settings, Uvicorn and SQLite |
+| PDF and retrieval | pypdf, sentence-transformers, pinned MiniLM and embedded Chroma |
+| Streaming and ingress | HTTP SSE, nginx and the trusted local TLS Compose overlay |
+| Verification | pytest, Playwright, deterministic local provider fixtures and the offline evaluator self-test |
 
-The intended post-R3 backend keeps FastAPI, SQLite, private PDF storage, local MiniLM, Chroma and SSE. React and TypeScript remain the frontend stack, with the anonymous UI delivered in a later milestone. Python and frontend dependency versions come from the [Python requirements](backend/requirements.txt) and [frontend lockfile](frontend/package-lock.json).
+See [Python requirements](backend/requirements.txt), [dependency constraints](backend/constraints.txt), and the [frontend lockfile](frontend/package-lock.json).
 
 ## Local development
 
-Use Git, Docker with Compose, and a trusted local TLS certificate for anonymous API verification. Compose 2.24.4 or later is required for the TLS overlay. Native development uses Python 3.13, Node.js 22 and a reachable MongoDB 7 instance. Use synthetic PDFs and disposable test storage. The verified anonymous PDF filesystem configuration is private Linux storage. Docker provides that environment on Windows.
-
-```bash
-git clone --branch v1-anonymous https://github.com/gova-tech-25/DocMind-AI-Powered-PDF-RAG-Chatbot.git
-cd DocMind-AI-Powered-PDF-RAG-Chatbot
-```
+Use Docker with Compose for the verified private Linux storage layout, including on Windows. The TLS overlay requires Compose 2.24.4 or later. Native development uses Python 3.13 and Node.js 22. Use synthetic PDFs and isolated storage for verification.
 
 ### Docker Compose
 
-Create a private root `.env` and set `SECRET_KEY` to a unique value of at least 32 characters. Generate it locally with `python -c "import secrets; print(secrets.token_urlsafe(48))"` and keep it out of Git. Optional backend values are documented in [backend/.env.example](backend/.env.example). For ordinary account UI development, leave anonymous resource features disabled and run:
+From the checkout root, set `SECRET_KEY` in a private root `.env`. Use a unique value of at least 32 characters and keep it out of Git. The application uses it for session-bound CSRF signing. The default profile starts the transition UI and anonymous session foundation. The resource and generation gates default off.
 
 ```bash
 docker compose config --quiet
@@ -170,11 +149,11 @@ docker compose up --build --wait --wait-timeout 420
 docker compose exec -T frontend nginx -t
 ```
 
-Open `http://localhost`, or set `FRONTEND_PORT` for another loopback port. Compose starts MongoDB, Redis, FastAPI and nginx. MongoDB and Redis stay on Docker networks. The initial embedding warm-up may download model weights. `GET /health` and `GET /api/v1/health/` are liveness checks. `GET /api/v1/health/ready` checks MongoDB, Chroma and embeddings. Redis and provider status are reported separately. For a normal shutdown, run `docker compose down` to retain named volumes.
+Open `http://localhost` or set `FRONTEND_PORT` to another loopback port. `GET /health` and `GET /api/v1/health/` are liveness endpoints. `GET /api/v1/health/ready` checks SQLite, shared Chroma, embeddings and any enabled private PDF or vector stores. Optional provider diagnostics do not determine readiness. Run `docker compose down` to retain the named volumes.
 
 ### Opt in to anonymous APIs over local HTTPS
 
-Use a trusted certificate for `localhost`. Set `DOCMIND_TLS_CERT` and `DOCMIND_TLS_KEY` in the private root `.env` to the paths of the chain and key outside the checkout. Add the following environment settings. If you change `HTTPS_PORT` from 443, include the port in the allowed origin.
+Use a locally trusted certificate for the ingress hostname. Set `DOCMIND_TLS_CERT` and `DOCMIND_TLS_KEY` to certificate and key files outside the checkout. Specify the exact origin, including the port if HTTPS uses a port other than 443.
 
 ```dotenv
 ANONYMOUS_SESSION_ALLOWED_ORIGINS=["https://localhost"]
@@ -186,66 +165,51 @@ ANONYMOUS_QUERY_ENABLED=true
 ANONYMOUS_GENERATION_ENABLED=false
 ```
 
-Anonymous indexing loads the exact pinned snapshot from the local model cache. For a fresh model cache, build the backend image and provision that revision before starting the app. Downloading weights is a provisioning step. Indexing and queries run locally.
+Use the existing cache for the approved MiniLM revision. Compose mounts the model cache at `/app/model-cache`. The checkpoint used a read-only cached snapshot with offline loading.
 
 ```bash
-docker compose build backend
-docker compose run --rm --no-deps --entrypoint python backend -c 'from huggingface_hub import snapshot_download; snapshot_download("sentence-transformers/all-MiniLM-L6-v2", revision="1110a243fdf4706b3f48f1d95db1a4f5529b4d41")'
 docker compose -f docker-compose.yml -f docker-compose.tls.yml config --quiet
 docker compose -f docker-compose.yml -f docker-compose.tls.yml up --build --wait --wait-timeout 420
 docker compose -f docker-compose.yml -f docker-compose.tls.yml exec -T frontend nginx -t
 curl --fail https://localhost/api/v1/health/ready
 ```
 
-Use the [session API](docs/anonymous-session-api.md) to create a session through a client that retains the cookie and supplies the exact Origin and session-bound CSRF header where required. The Compose TLS overlay publishes HTTPS on loopback and keeps the insecure session exception off. For shutdown with the overlay, use `docker compose -f docker-compose.yml -f docker-compose.tls.yml down`.
-
-Optional anonymous generation requires `ANONYMOUS_GENERATION_ENABLED=true` and a deployment app that passes `anonymous_local_provider_factory` to `create_application`. The stock app supplies no factory. Changing account provider variables such as `LLM_PROVIDER`, `OLLAMA_BASE_URL` or `OLLAMA_MODEL` does not enable anonymous generation. Retrieval-only mode works without a provider.
+Use the [session API](docs/anonymous-session-api.md) to create a session explicitly and retain its cookie. Supply the exact Origin and session-bound CSRF header where required. The overlay keeps the direct HTTP exception off. Use the same Compose files with `down` to stop the stack while retaining its volumes.
 
 ### Native backend and frontend
 
-From the checkout root on Linux, prepare a private backend environment and set `SECRET_KEY` in the copied `backend/.env`. Set `MONGODB_URI` if MongoDB is not at the sample loopback address. Run the Docker HTTPS workflow for the verified anonymous filesystem and cookie configuration.
+Create a private Python 3.13 environment, install the pinned CPU dependencies, and configure values from [backend/.env.example](backend/.env.example). Start from `backend/` so the settings loader can find that environment file.
 
 ```bash
 python3.13 -m venv "${HOME}/.venvs/docmind-313"
 source "${HOME}/.venvs/docmind-313/bin/activate"
 python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0'
 python -m pip install -r backend/requirements.txt
-test -f backend/.env || cp backend/.env.example backend/.env
-```
-
-After configuring the environment, start the backend from `backend/`.
-
-```bash
+python -m pip check
 cd backend
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 ```
 
-In a separate terminal from the checkout root, start the frontend. Open `http://localhost:5173`. Vite proxies `/api` to port 8000, and direct backend API docs are available at `http://127.0.0.1:8000/docs`. For a separately hosted API, configure `VITE_API_URL` and the matching backend CORS settings. Stop the native servers with Ctrl+C.
+Use the direct HTTP exception only with an exact loopback Origin and a direct loopback peer. For browser sessions through Compose, use the trusted HTTPS setup. In another terminal, run `npm ci` followed by `npm run dev` from `frontend/`. Vite proxies `/api` to the native backend. `VITE_API_URL` remains optional for compatible clients. See [runtime configuration](docs/runtime-configuration.md) for flags, storage paths and lifecycle settings.
 
-```bash
-cd frontend
-npm ci
-npm run dev
-```
+### Retrieval-only and zero-paid-API policy
 
-### No mandatory paid inference
-
-Local MiniLM and retrieval-only operation require no paid inference API. The optional anonymous generation path uses a trusted local provider and has no automatic paid fallback. R2 verification used a deterministic provider and spent zero on paid APIs. Hosting and optional external account providers can have separate costs.
+The default query mode returns selected-document evidence and citations using local embeddings. It requires no provider credentials or paid inference. Optional generation requires opt-in and a trusted local provider factory supplied to the application. The stock application supplies no such factory. The checkpoint used only deterministic local generation fixtures, made zero paid API calls, and used cached model weights.
 
 ## Verification and testing
 
-| R2 checkpoint verification | Result |
+| R3.8 checkpoint verification | Result |
 | --- | --- |
-| Acceptance criteria | 357/357 |
-| Full backend and focused regression | 644/644 on each of two runs, plus 246/246 focused |
-| Cleanup and process lifecycle | 5/5 supplemental recovery checks, 150/150 repeated teardown, 35 real Uvicorn lifecycle cycles |
-| Browser and HTTPS | 98/98 historical Chromium and HTTPS checks, 18/18 integrated lifecycle checks |
-| Playwright account UI | 24/24 with one worker. Two parallel runs each reached 23/24 and timed out in the same account-streaming test. Root cause remains unresolved and is accepted for the local checkpoint only. |
-| Dependency and static checks | 149/149 pins, lint, typecheck, build, pip check and evaluation self-test passed |
+| Backend | 571/571 with zero skips in one fresh full run |
+| Browser | 36/36 Chromium SSE cases with five workers, and 8/8 frontend transition cases |
+| Trusted HTTPS | 32 fresh R3.8 integration and cleanup cases, plus 84 inherited R3.6 cases |
+| Lifecycle | 35 loopback Uvicorn scenarios and 150 repeated teardown checks |
+| Contracts and packaging | Six exact OpenAPI profiles, lint (four existing warnings), typecheck, production build and offline evaluator self-test. The fresh Python 3.13.18 install matched all 141 active pins and passed pip check. |
 
-Run backend tests from the checkout root using the local Python environment. For live integration, set `BACKEND_URL` and `DOCMIND_AUTH_TEST_URL` to a disposable backend and `DOCMIND_RAG_TEST_MONGODB_URI` to disposable MongoDB. Use test-only upload and Chroma storage. Infrastructure-dependent tests need those fixtures for the full baseline.
+Use isolated test storage and the pinned requirements. From the checkout root in the development environment, install the dev requirements after the runtime dependencies. Run the backend tests from `backend/`.
 
 ```bash
+python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0'
 python -m pip install -r backend/requirements.txt -r backend/requirements-dev.txt
 python -m pip check
 cd backend
@@ -253,18 +217,7 @@ python -m pytest tests
 python eval_rag.py --selftest
 ```
 
-For browser verification, point `PLAYWRIGHT_BASE_URL` at the disposable frontend origin and trust its certificate if using HTTPS. Run from `frontend/`.
-
-```bash
-npm ci
-npx playwright install chromium
-npm run lint
-npm run typecheck
-npm run build
-npm run test:e2e -- --workers=1
-```
-
-`npm test` also runs the Playwright suite. The `test:unit` script is wired to Vitest and currently has no unit or component test files.
+For frontend checks, run `npm run lint`, `npm run typecheck` and `npm run build` from `frontend/`. Point `PLAYWRIGHT_BASE_URL` at the isolated frontend for `npm run test:e2e`. The separate five-worker SSE gate in `frontend/verification/anonymous-sse/` uses a trusted HTTPS fixture and deterministic provider. The offline evaluator self-test is the supported evaluator check. The historical live evaluator still targets retired account endpoints.
 
 ## Research direction and roadmap
 
@@ -278,7 +231,7 @@ npm run test:e2e -- --workers=1
 | R4A | Security foundation | COMPLETE |
 | R1 | Anonymous session management | COMPLETE |
 | R2 | Temporary resource storage | COMPLETE |
-| R3 | Backend simplification | PENDING |
+| R3 | Anonymous runtime consolidation | R3.1?R3.7 complete. R3.8 local Git checkpoint verified. Host cleanup pending. |
 | R4B | Parser isolation and resource quotas | PENDING |
 | R5 | Traditional dense RAG optimization | PENDING |
 | R6 | Permanent research metrics | PENDING |
@@ -286,27 +239,25 @@ npm run test:e2e -- --workers=1
 | R8 | Research evaluation framework | PENDING |
 | R9 | V1 verification and release | PENDING |
 
-**4 of 11 milestones complete (36.4%).** This measures completed milestones and does not estimate time or effort remaining.
-
 ## Known limitations
 
-- Anonymous resource APIs remain default-off. The production frontend migration and removal of legacy account infrastructure are pending.
-- The parallel Playwright account-streaming timeout remains unresolved. Real-model answer quality was not measured in R2. Generated results are buffered before SSE delivery.
-- Cleanup was verified for a single application process. Blocking work can outlast cooperative cancellation. SQLite, Chroma and the filesystem have separate transaction boundaries.
-- Logical deletion can leave storage remnants. Text-only PDF extraction cannot index scanned pages without embedded text. Parser isolation, aggregate quotas and permanent research metrics remain pending.
-- Public deployment remains blocked.
+- Anonymous uploads, indexing, conversations, querying and generation remain opt-in. The browser currently shows the account-retirement transition. The anonymous workspace and dashboard are future R7 work.
+- The historical Chromium cancellation timestamp discrepancy remains unresolved. The local composite SSE gate passed, including browser EOF, byte integrity, ASGI and nginx completion, cleanup and persistence checks. Production browser release verification remains open.
+- Cleanup and cancellation coordination are scoped to one application process per session store. Blocking work can outlast cooperative cancellation. SQLite, Chroma and the filesystem retain separate transaction boundaries. Logical deletion does not guarantee forensic erasure.
+- pypdf extracts embedded text. Scanned pages without text require an OCR workflow outside the current baseline. Parser process isolation and aggregate resource quotas remain R4B work.
+- The production ingress, automated certificate renewal and public-release gates remain open.
 
 ## Repository layout
 
 ```text
 backend/
-  app/api/v1/       Account and opt-in anonymous HTTP interfaces
+  app/api/v1/       Session and opt-in anonymous resource HTTP interfaces
   app/sessions/     Anonymous authorization, resources, retrieval and cleanup
   app/services/     Shared extraction, retrieval and provider services
   tests/            Backend regression and integration tests
   eval_rag.py       Evaluation helper and self-test
 frontend/
-  src/              Current React account UI
+  src/              React account-retirement transition shell
   e2e/              Playwright browser tests
   nginx/            TLS and ingress support
 docs/              Architecture and feature contracts
