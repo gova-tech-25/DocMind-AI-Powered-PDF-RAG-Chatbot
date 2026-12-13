@@ -369,18 +369,18 @@ def test_default_configuration_and_storage_outside_source(tmp_path):
             Settings(anonymous_session_db_path=path)
 
 
-@pytest.mark.parametrize("failure", [None, "sessions", "mongodb"])
+@pytest.mark.parametrize("failure", [None, "sessions", "chroma"])
 def test_application_lifecycle_and_preserved_account_protection(tmp_path, monkeypatch, failure):
     from app import main
     path = tmp_path / "private" / "sessions.sqlite3"
     monkeypatch.setattr(main._settings, "anonymous_session_db_path", str(path))
     calls = []
     async def init():
-        calls.append("mongo_init")
-        if failure == "mongodb":
+        calls.append("chroma_init")
+        if failure == "chroma":
             raise OSError("synthetic startup failure")
     async def close():
-        calls.append("mongo_close")
+        calls.append("chroma_close")
     async def warm(app):
         pass
     monkeypatch.setattr(main, "init_database", init)
@@ -402,9 +402,9 @@ def test_application_lifecycle_and_preserved_account_protection(tmp_path, monkey
             created = http.portal.call(service.create)
             assert http.portal.call(service.lookup_active, created.credential)
             paths = http.get("/openapi.json").json()["paths"]
-            assert len(paths) == 25
+            assert len(paths) == 5
             assert set(paths["/api/v1/session"]) == {"get", "post", "delete"}
             assert set(paths["/api/v1/session/activity"]) == {"post"}
-            assert http.get("/api/v1/documents/").status_code == 401
-    assert "mongo_close" in calls
+            assert http.get("/api/v1/documents/").status_code == 404
+    assert "chroma_close" in calls
     assert not app.state.anonymous_session_repository._open

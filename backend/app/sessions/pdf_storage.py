@@ -12,8 +12,8 @@ from anyio import CancelScope, Lock, WouldBlock
 
 from app.core.admission import rejection
 from app.core.exceptions import DocumentFailure
+from app.core.filenames import safe_filename
 from app.ownership import not_found
-from app.services.document_service import safe_filename
 from app.sessions.repository import SessionStoreUnavailable, timestamp
 from app.sessions.resources import DocumentRepository
 
@@ -30,7 +30,7 @@ class SessionPDFStorage:
         self.repository = repository
         self.clock = lambda: service.clock()
         self.documents = DocumentRepository(repository, self.clock)
-        self.root = Path(settings.anonymous_pdf_root or repository.path.parent / "pdfs")
+        self.root = Path(settings.anonymous_pdf_root or repository.pdf_directory)
         self.locks = tuple(Lock() for _ in range(256))
 
     async def _io(self, function, *args, **kwargs):
@@ -92,6 +92,15 @@ class SessionPDFStorage:
     def _initialize_root(self):
         with self._root_fd(create=True):
             pass
+
+    async def check_readiness(self) -> None:
+        def probe():
+            with self._root_fd() as fd:
+                if not os.access(".", os.W_OK | os.X_OK, dir_fd=fd, effective_ids=True):
+                    raise PermissionError("Private PDF storage is inaccessible")
+
+        self._validate_root()
+        await self._io(probe)
 
     @contextmanager
     def _owner_fd(self, owner_id, *, create=False):

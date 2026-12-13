@@ -1,6 +1,5 @@
 """Regression tests for the session's bug fixes. All run without MongoDB/Redis."""
 
-import io
 import subprocess
 import sys
 from pathlib import Path
@@ -82,13 +81,19 @@ async def test_readiness_errors_hide_internal_paths(monkeypatch):
     def unavailable():
         raise RuntimeError("private/internal/storage")
 
-    monkeypatch.setattr(health, "get_mongo_client", unavailable)
+    from types import SimpleNamespace
+
+    async def storage_unavailable():
+        unavailable()
+
+    monkeypatch.setattr(app.state, "anonymous_session_repository",
+                        SimpleNamespace(check_readiness=storage_unavailable), raising=False)
     monkeypatch.setattr(health, "get_chroma_client", unavailable)
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get("/api/v1/health/ready")
-    assert response.json()["details"]["mongodb"] == "unavailable"
+    assert response.json()["details"]["sqlite"] == "unavailable"
     assert response.json()["details"]["chromadb"] == "unavailable"
     assert "private/internal/storage" not in response.text
 
@@ -118,7 +123,7 @@ def test_retrieval_excludes_stale_and_unready_vectors(tmp_path, monkeypatch):
     from langchain_core.embeddings import FakeEmbeddings
 
     from app.services import rag_service
-    from app.services.document_service import RetrievalDocument
+    from app.core.retrieval_types import RetrievalDocument
 
     embeddings = FakeEmbeddings(size=8)
     collection = chromadb.PersistentClient(path=str(tmp_path)).create_collection(
@@ -165,7 +170,7 @@ async def test_lifespan_db_failure_raises_runtime(monkeypatch):
     from app import main as main_mod
 
     async def boom():
-        raise ConnectionError("mongo down")
+        raise ConnectionError("Chroma unavailable")
 
     monkeypatch.setattr(main_mod, "init_database", boom)
     with pytest.raises(RuntimeError):
@@ -195,48 +200,19 @@ async def test_lifespan_warms_prompt_templates_before_serving(monkeypatch):
         assert warmup_threads[0] != event_loop_thread
 
 
-# --- Uploads: None filename + extension checked before disk write ---
-
-def _upload(filename):
-    from fastapi import UploadFile
-
-    return UploadFile(file=io.BytesIO(b"%PDF-1.4 fake"), filename=filename)
-
-
-async def test_save_rejects_none_filename_without_crash(tmp_path):
-    from app.services.document_service import DocumentService
-
-    svc = DocumentService()
-    svc.upload_dir = tmp_path
-    with pytest.raises(ValueError):
-        await svc.save_upload_file(_upload(None), "user1")
-    assert list(tmp_path.iterdir()) == []
-
-
-async def test_save_rejects_bad_extension_before_write(tmp_path):
-    from app.services.document_service import DocumentService
-
-    svc = DocumentService()
-    svc.upload_dir = tmp_path
-    with pytest.raises(ValueError):
-        await svc.save_upload_file(_upload("evil.exe"), "user1")
-    # cheap reject: nothing touched on disk
-    assert list(tmp_path.iterdir()) == []
-
-
 # --- Citations: honest chunk_id / page / filename / score / excerpt ---
 
 def test_citation_prefers_original_filename():
-    from app.models import Message
+    from app.core.citations import read_embedded_citations
 
-    citation, = Message.read_embedded_citations({"filename": "uuid9.pdf", "original_filename": "report.pdf", "page": 3})
+    citation, = read_embedded_citations({"filename": "uuid9.pdf", "original_filename": "report.pdf", "page": 3})
     assert (citation.file, citation.page) == ("report.pdf", 3)
 
 
 def test_legacy_citation_with_only_a_stored_filename_exposes_no_path():
-    from app.models import Message
+    from app.core.citations import read_embedded_citations
 
-    citation, = Message.read_embedded_citations({"source": "private/uuid9.pdf", "page": 1})
+    citation, = read_embedded_citations({"source": "private/uuid9.pdf", "page": 1})
     assert (citation.file, citation.page) == ("uuid9.pdf", 1)
 
 
@@ -244,7 +220,7 @@ def test_retrieval_does_not_guess_a_page_or_fabricate_a_score(monkeypatch):
     from types import SimpleNamespace
 
     from app.services import rag_service
-    from app.services.document_service import RetrievalDocument
+    from app.core.retrieval_types import RetrievalDocument
 
     collection = SimpleNamespace(query=lambda **_: {
         "ids": [["invalid", "stable-chunk-id"]],
@@ -260,32 +236,6 @@ def test_retrieval_does_not_guess_a_page_or_fabricate_a_score(monkeypatch):
     assert citation.chunk_id == "stable-chunk-id"
     assert citation.score is None
     assert citation.excerpt == "same text"
-
-
-# --- Ownership/auth: malformed IDs return None (401/404 downstream, never 500) ---
-
-async def test_get_chat_malformed_id_returns_none():
-    from types import SimpleNamespace
-
-    from app.services.chat_service import chat_service
-
-    user = SimpleNamespace(id="000000000000000000000000")
-    assert await chat_service.get_chat("not-an-objectid", user) is None
-
-
-async def test_get_user_by_id_malformed_returns_none():
-    from app.services import auth_service
-
-    assert await auth_service.get_user_by_id("!!!") is None
-
-
-async def test_get_document_malformed_id_returns_none():
-    from types import SimpleNamespace
-
-    from app.services.document_service import document_service
-
-    user = SimpleNamespace(id="000000000000000000000000")
-    assert await document_service.get_document("!!!", user) is None
 
 
 # --- Lazy package: importing app.services or one light service must not
@@ -319,7 +269,7 @@ def test_package_import_is_light():
 
 def test_light_service_import_is_light():
     # The point: auth routes import this without paying for the model stack.
-    assert _import_heavy("import app.services.auth_service") == []
+    assert _import_heavy("import app.services.provider_config") == []
 
 
 # --- Vectorstore: missing collection -> None (not a 500) ---
@@ -347,9 +297,7 @@ def test_delete_missing_collection_does_not_raise(tmp_path, monkeypatch):
 def test_heavy_service_import_still_works_and_stays_off_torch():
     # Direct singleton imports and package module exports must resolve consistently.
     out = _import_heavy(
-        "from app.services import chat_service, document_service, llm_service, rag_service, get_embeddings, answer_question",
-        "assert hasattr(chat_service.chat_service, 'create_chat');"
-        "assert hasattr(document_service.document_service, 'upload_and_process');"
+        "from app.services import llm_service, rag_service, get_embeddings, answer_question",
         "assert llm_service.__name__.endswith('llm_service');"
         "assert rag_service.__name__.endswith('rag_service');"
         "assert get_embeddings is rag_service.get_embeddings;"

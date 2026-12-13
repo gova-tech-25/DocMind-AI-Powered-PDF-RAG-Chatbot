@@ -237,8 +237,8 @@ def test_anonymous_cookie_and_csrf_never_grant_account_access(api):
     response, credential = create(api)
     for method, path, kwargs in [("GET", "/api/v1/documents/", {}), ("GET", "/api/v1/chats/", {}),
         ("POST", "/api/v1/documents/upload", {}), ("POST", "/api/v1/query/", {"json": {"question": "test"}})]:
-        assert api.http.request(method, path, **kwargs).status_code == 401
-    assert api.http.get("/api/v1/documents/", headers={"Authorization": "Bearer " + credential}).status_code == 401
+        assert api.http.request(method, path, **kwargs).status_code == 404
+    assert api.http.get("/api/v1/documents/", headers={"Authorization": "Bearer " + credential}).status_code == 404
 
 
 def test_database_failure_is_503_and_does_not_claim_revocation_or_clear_cookie(api):

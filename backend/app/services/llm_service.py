@@ -11,20 +11,19 @@ from typing import TYPE_CHECKING, Literal
 
 from anyio import CancelScope
 
-from app.models import SourceCitation
+from app.core.citations import SourceCitation
 from app.services.provider_config import ProviderUnavailable, get_provider_config
 from app.services.rag_service import Evidence, build_evidence_context, retrieve_evidence
 from app.utils.logging import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Sequence
     from chromadb.api.models.Collection import Collection
     from langchain_core.language_models import BaseLanguageModel
     from langchain_core.prompt_values import PromptValue
     from langchain_core.prompts import ChatPromptTemplate
 
-    from app.models import Message
-    from app.services.document_service import RetrievalDocument
+    from app.core.retrieval_types import ConversationTurn, RetrievalDocument
 
 logger = get_logger(__name__)
 
@@ -165,7 +164,7 @@ def prepare_selected_answer(question: str, history: list[str], evidence: list[Ev
 
 async def prepare_answer(
     question: str,
-    history: list[Message],
+    history: Sequence[ConversationTurn],
     provider: str,
     collection: Collection,
     ready_documents: dict[str, RetrievalDocument],
@@ -199,7 +198,7 @@ async def complete_answer(prepared: PreparedAnswer) -> GroundedAnswer:
 
 
 async def answer_question(
-    question: str, history: list[Message], provider: str, collection: Collection,
+    question: str, history: Sequence[ConversationTurn], provider: str, collection: Collection,
     ready_documents: dict[str, RetrievalDocument], k: int,
 ) -> GroundedAnswer:
     return await complete_answer(await prepare_answer(question, history, provider, collection, ready_documents, k))

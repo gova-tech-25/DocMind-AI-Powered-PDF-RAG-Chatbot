@@ -117,8 +117,8 @@ def test_actual_local_minilm_and_chroma(index_api):
         assert float(vector @ vector) == pytest.approx(1.0, abs=.002)
 
 
-def test_default_routes_and_account_namespace_unchanged(api):
-    assert len(api.app.openapi()["paths"]) == 25
+def test_default_routes_keep_index_disabled(api):
+    assert len(api.app.openapi()["paths"]) == 5
     assert not hasattr(api.app.state, "session_index")
 
 

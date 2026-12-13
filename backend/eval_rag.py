@@ -9,7 +9,7 @@ They are not human grades; do not present them as objective correctness.
 
 Usage:
   python eval_rag.py [--base-url URL] [--out-dir DIR] [--selftest]
-Requires: live backend (+ MongoDB/Redis), fixture uploaded by the runner.
+Use --selftest on the anonymous stack. The historical live runner targets the retired account API.
 """
 
 from __future__ import annotations

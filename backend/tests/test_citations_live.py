@@ -7,7 +7,7 @@ import pytest
 from langchain_community.vectorstores.chroma import Chroma
 
 from app.services import rag_service
-from app.services.document_service import RetrievalDocument
+from app.core.retrieval_types import RetrievalDocument
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "eval_handbook.pdf"
 DOC_ID = "111111111111111111111111"

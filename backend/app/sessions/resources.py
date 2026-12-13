@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from uuid import uuid4
 
-from app.models import SourceCitation
+from app.core.citations import SourceCitation
 from app.ownership import not_found
 from app.sessions.repository import timestamp
 

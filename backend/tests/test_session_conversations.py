@@ -55,7 +55,7 @@ def table(api, name):
 def test_default_and_invalid_dependency(api, monkeypatch):
     from app import main
 
-    assert len(api.app.openapi()["paths"]) == 25
+    assert len(api.app.openapi()["paths"]) == 5
     assert api.http.get(BASE).status_code == 404
     monkeypatch.setattr(main._settings, "anonymous_conversations_enabled", True)
     with pytest.raises(RuntimeError, match="require private anonymous PDF storage"):
@@ -99,9 +99,9 @@ def test_conversation_contract_pages_quota_and_passive_access(conversations):
     identity = api.http.portal.call(owner, api, token)
     assert {row[1] for row in table(api, "conversations")} == {identity.owner_id}
     assert api.http.post(BASE, headers=headers).status_code == 409
-    assert api.http.get("/api/v1/chats/").status_code == 401
-    assert len(api.app.openapi()["paths"]) == 34
-    assert api.app.openapi()["paths"]["/api/v1/chats/"]["post"]
+    assert api.http.get("/api/v1/chats/").status_code == 404
+    assert len(api.app.openapi()["paths"]) == 14
+    assert "/api/v1/chats/" not in api.app.openapi()["paths"]
 
     api.clock.advance(2)
     path = BASE + "/" + b["id"]

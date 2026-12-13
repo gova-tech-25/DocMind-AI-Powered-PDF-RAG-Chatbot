@@ -2,7 +2,6 @@ services:
   backend:
     environment:
       FORWARDED_ALLOW_IPS: "${DOCMIND_NGINX_IP:-172.29.91.10}"
-      WS_ALLOW_INSECURE_LOCAL: "false"
       ANONYMOUS_SESSION_ALLOW_INSECURE_LOCAL: "false"
     networks:
       default:

@@ -1,11 +1,9 @@
 import axios, { InternalAxiosRequestConfig } from 'axios';
 import { AuthTokens, ChatMessage, LoginCredentials, RegisterCredentials, User } from '@/types';
 import type { DocumentBatchResponse, DocumentMeta } from '@/types';
+import { LEGACY_ACCESS_KEY, LEGACY_REFRESH_KEY, SESSION_KEY } from '@/lib/account-storage';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
-const SESSION_KEY = 'docmind.authSession';
-const LEGACY_ACCESS_KEY = 'access_token';
-const LEGACY_REFRESH_KEY = 'refresh_token';
 
 export const SESSION_CHANGE_EVENT = 'auth:session-change';
 const publicClient = axios.create({ baseURL: API_BASE_URL, timeout: 30000 });

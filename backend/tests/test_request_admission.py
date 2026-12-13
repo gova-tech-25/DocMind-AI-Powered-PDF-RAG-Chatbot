@@ -6,7 +6,6 @@ import json
 import socket
 from types import SimpleNamespace
 
-from bson import ObjectId
 from fastapi import APIRouter, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 import pytest
@@ -15,9 +14,6 @@ import uvicorn
 
 from app.config import Settings, get_settings
 from app.core.admission import RequestBodyLimitMiddleware, UploadAdmission, UploadRoute
-from app.services.auth_service import decode_token
-from app.services.document_service import document_service
-from test_rag_pipeline import account, isolated_rag
 
 
 PATH = "/api/v1/documents/upload"
@@ -320,60 +316,6 @@ async def test_alternate_route_or_method_cannot_process_upload(api, path, method
     result = await invoke(api, path=path, method=method, headers=[TYPE])
     assert result[0] in {307, 405}
     assert result[2] == 0 and not api.files and api.calls["processed"] == 0
-
-
-def test_rejected_admission_has_no_document_vector_or_file_side_effects(isolated_rag, monkeypatch):
-    http, db = isolated_rag
-    headers, _ = account(http)
-    settings = http.app.state.upload_admission.settings
-    monkeypatch.setattr(settings, "single_upload_body_bytes", 1024)
-    monkeypatch.setattr(settings, "batch_upload_body_bytes", 2048)
-    before = db.documents.count_documents({})
-
-    async def forbidden(*args, **kwargs):
-        pytest.fail("Rejected admission reached document processing")
-
-    monkeypatch.setattr(document_service, "upload_and_process", forbidden)
-    from app.database import get_chroma_client
-    def vector_count():
-        client = get_chroma_client()
-        return sum(client.get_collection(c.name).count() for c in client.list_collections())
-    vectors = vector_count()
-    for response in [
-        http.post(PATH, files={"file": ("synthetic.pdf", b"%PDF-data")}),
-        http.post(PATH, headers={**headers, "Content-Length": "1025"}, files={"file": ("synthetic.pdf", b"%PDF-data")}),
-        http.post(PATH, headers={**headers, "Content-Type": "multipart/form-data; boundary=test"},
-                  content=b"--test\r\n" + FILE + b"\r\n\r\npartial"),
-        http.post(PATH + "-multi", headers=headers, files=[("files", ("synthetic.pdf", b"%PDF-data"))] * 6),
-    ]:
-        assert response.status_code in {400, 401, 413}
-    assert db.documents.count_documents({}) == before and vector_count() == vectors
-    assert not list(document_service.upload_dir.rglob("*.pdf"))
-    assert not list(document_service.upload_dir.rglob("*.part"))
-
-
-def test_disabled_account_is_rechecked_after_body_receive(isolated_rag):
-    http, db = isolated_rag
-    headers, token = account(http)
-    user_id = ObjectId(decode_token(token)["sub"])
-
-    async def run():
-        first = True
-        async def receive():
-            nonlocal first
-            if first:
-                first = False
-                return {"type": "http.request", "body": BODY[:20], "more_body": True}
-            db.users.update_one({"_id": user_id}, {"$set": {"is_active": False}})
-            return {"type": "http.request", "body": BODY[20:], "more_body": False}
-        return await invoke(SimpleNamespace(app=http.app), headers=[
-            (b"authorization", headers["Authorization"].encode()), TYPE,
-        ], receive=receive)
-    try:
-        assert http.portal.call(run)[0] == 403
-        assert db.documents.count_documents({"user_id": str(user_id)}) == 0
-    finally:
-        db.users.update_one({"_id": user_id}, {"$set": {"is_active": True}})
 
 
 @asynccontextmanager

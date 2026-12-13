@@ -7,12 +7,7 @@ pydantic==2.13.4
 pydantic-settings==2.14.2
 python-multipart==0.0.34
 
-# MongoDB & ODM
-pymongo==4.18.0
-beanie==2.0.0
-
-# Auth & Security
-python-jose[cryptography]==3.3.0
+# Storage and configuration dependencies
 bcrypt==5.0.0
 python-dotenv==1.2.2
 
@@ -39,9 +34,6 @@ torch==2.13.0
 # PDF Processing
 pypdf==7.3.1
 filelock==4.3.2
-
-# Optional Redis diagnostics
-redis==5.0.1
 
 # Utilities
 loguru==0.7.2

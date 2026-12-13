@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
 from typing import AsyncGenerator
 
@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import api_router
+from app.api.v1.router import api_router
 from app.config import get_settings
 from app.core.admission import RequestBodyLimitMiddleware, UploadAdmission
 from app.database import close_database, init_database
@@ -21,7 +21,7 @@ from app.services.rag_service import get_embeddings
 from app.sessions.repository import SessionRepository
 from app.sessions.service import AnonymousSessionService
 from app.sessions.http import SessionBoundaryMiddleware, SessionHTTPAdmission
-from app.sessions.authorization import SessionAuthorizer
+from app.sessions.authorization import SessionAuthorizer, authorize_session_upload
 from app.sessions.operations import OperationCoordinator
 from app.sessions.lifecycle import SessionLifecycle
 from app.sessions.pdf_storage import SessionPDFStorage
@@ -41,6 +41,18 @@ async def _warm_embeddings(app: FastAPI) -> None:
 
 
 @asynccontextmanager
+async def _runtime_storage(repository: SessionRepository) -> AsyncGenerator[None, None]:
+    """Release both stores even if an earlier shutdown action fails."""
+    async with AsyncExitStack() as resources:
+        resources.push_async_callback(repository.close)
+        resources.push_async_callback(close_database)
+        try:
+            yield
+        finally:
+            logger.info("Shutting down PDF RAG Chatbot API")
+
+
+@asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Handle application startup and shutdown."""
     logger.info("Starting up PDF RAG Chatbot API")
@@ -55,89 +67,78 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     warmup = None
     lifecycle = None
     index = None
-    try:
-        await repository.initialize()
-        from app.sessions.cleanup import PDFCleanup, VectorCleanup, reconcile_startup
+    async with _runtime_storage(repository):
+        try:
+            await repository.initialize()
+            from app.sessions.cleanup import PDFCleanup, VectorCleanup, reconcile_startup
 
-        pdfs = SessionPDFStorage(_settings, repository, app.state.anonymous_sessions)
-        if _settings.anonymous_conversations_enabled:
-            from app.sessions.resources import ConversationRepository, MessageRepository, SelectionRepository
-            session_clock = lambda: app.state.anonymous_sessions.clock()
-            app.state.session_conversations = ConversationRepository(repository, session_clock)
-            app.state.session_messages = MessageRepository(repository, session_clock)
-            app.state.session_selections = SelectionRepository(repository, session_clock)
-            app.state.conversations_per_session = _settings.anonymous_conversations_per_session
-        if _settings.anonymous_pdf_enabled:
-            await pdfs.initialize(recover=False)
-            app.state.session_pdfs = pdfs
-        if _settings.anonymous_index_enabled:
-            if not _settings.anonymous_pdf_enabled:
-                raise RuntimeError("Anonymous indexing requires private anonymous PDF storage")
-            from app.sessions.vector_index import SessionVectorIndex
-            index = SessionVectorIndex(pdfs, _settings)
+            pdfs = SessionPDFStorage(_settings, repository, app.state.anonymous_sessions)
+            if _settings.anonymous_conversations_enabled:
+                from app.sessions.resources import ConversationRepository, MessageRepository, SelectionRepository
+                session_clock = lambda: app.state.anonymous_sessions.clock()
+                app.state.session_conversations = ConversationRepository(repository, session_clock)
+                app.state.session_messages = MessageRepository(repository, session_clock)
+                app.state.session_selections = SelectionRepository(repository, session_clock)
+                app.state.conversations_per_session = _settings.anonymous_conversations_per_session
+            if _settings.anonymous_pdf_enabled:
+                await pdfs.initialize(recover=False)
+                app.state.session_pdfs = pdfs
+            if _settings.anonymous_index_enabled:
+                from app.sessions.vector_index import SessionVectorIndex
+                index = SessionVectorIndex(pdfs, _settings)
+                try:
+                    await pdfs._io(index.initialize)
+                except Exception:
+                    raise RuntimeError("Anonymous vector storage unavailable") from None
+                app.state.session_index = index
             try:
-                await pdfs._io(index.initialize)
-            except Exception:
-                raise RuntimeError("Anonymous vector storage unavailable") from None
-            app.state.session_index = index
-        try:
-            await init_database()
-            logger.info("Database initialization completed")
-        except Exception as e:
-            logger.error("Failed to initialize database ({})", type(e).__name__)
-            raise RuntimeError("Database initialization failed") from None
-        service = app.state.anonymous_sessions
-        vectors = VectorCleanup(pdfs, index)
-        await reconcile_startup(pdfs, vectors)
-        operations = OperationCoordinator(SessionAuthorizer(service,_settings),
-            max_operations=_settings.anonymous_session_operation_limit,
-            poll_seconds=_settings.anonymous_session_operation_poll_seconds)
-        service.on_terminal = operations.terminate
-        handlers = (PDFCleanup(pdfs), vectors)
-        lifecycle = SessionLifecycle(service,operations,
-            sweep_seconds=_settings.anonymous_session_sweep_seconds,
-            batch_size=_settings.anonymous_session_cleanup_batch,
-            drain_seconds=_settings.anonymous_session_drain_seconds,
-            handler_seconds=_settings.anonymous_session_handler_seconds,
-            retry_seconds=_settings.anonymous_session_retry_seconds,
-            retry_max_seconds=_settings.anonymous_session_retry_max_seconds,
-            retention_seconds=_settings.anonymous_session_completed_retention_seconds,
-            handlers=handlers, required_stores=frozenset(handler.store for handler in handlers),
-            remove_resources=True)
-        app.state.session_operations = operations
-        app.state.session_lifecycle = lifecycle
-        await lifecycle.start()
-        app.state.embedding_status = "warming_up"
-        warmup = asyncio.create_task(_warm_embeddings(app))
-        yield
-    finally:
-        drained = await lifecycle.stop() if lifecycle is not None else True
-        if index is not None and drained:
-            try:
-                await index.close()
-            except Exception:
-                logger.warning("Anonymous vector client did not close cleanly")
-        if warmup is not None:
-            warmup.cancel()
-            with suppress(asyncio.CancelledError):
-                await warmup
-        logger.info("Shutting down PDF RAG Chatbot API")
-        try:
-            await close_database()
+                await init_database()
+                logger.info("Database initialization completed")
+            except Exception as e:
+                logger.error("Failed to initialize database ({})", type(e).__name__)
+                raise RuntimeError("Database initialization failed") from None
+            service = app.state.anonymous_sessions
+            vectors = VectorCleanup(pdfs, index)
+            await reconcile_startup(pdfs, vectors)
+            operations = OperationCoordinator(SessionAuthorizer(service,_settings),
+                max_operations=_settings.anonymous_session_operation_limit,
+                poll_seconds=_settings.anonymous_session_operation_poll_seconds)
+            service.on_terminal = operations.terminate
+            handlers = (PDFCleanup(pdfs), vectors)
+            lifecycle = SessionLifecycle(service,operations,
+                sweep_seconds=_settings.anonymous_session_sweep_seconds,
+                batch_size=_settings.anonymous_session_cleanup_batch,
+                drain_seconds=_settings.anonymous_session_drain_seconds,
+                handler_seconds=_settings.anonymous_session_handler_seconds,
+                retry_seconds=_settings.anonymous_session_retry_seconds,
+                retry_max_seconds=_settings.anonymous_session_retry_max_seconds,
+                retention_seconds=_settings.anonymous_session_completed_retention_seconds,
+                handlers=handlers, required_stores=frozenset(handler.store for handler in handlers),
+                remove_resources=True)
+            app.state.session_operations = operations
+            app.state.session_lifecycle = lifecycle
+            await lifecycle.start()
+            app.state.embedding_status = "warming_up"
+            warmup = asyncio.create_task(_warm_embeddings(app))
+            yield
         finally:
-            await repository.close()
+            try:
+                drained = await lifecycle.stop() if lifecycle is not None else True
+                if index is not None and drained:
+                    try:
+                        await index.close()
+                    except Exception:
+                        logger.warning("Anonymous vector client did not close cleanly")
+            finally:
+                if warmup is not None:
+                    warmup.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await warmup
 
 
 def create_application(*, anonymous_local_provider_factory=None) -> FastAPI:
     """Create and configure the FastAPI application."""
-    if _settings.anonymous_conversations_enabled and not _settings.anonymous_pdf_enabled:
-        raise RuntimeError("Anonymous conversations require private anonymous PDF storage")
-    if _settings.anonymous_query_enabled and not (
-        _settings.anonymous_conversations_enabled and _settings.anonymous_index_enabled
-    ):
-        raise RuntimeError("Anonymous queries require conversations and private indexing")
-    if _settings.anonymous_generation_enabled and not _settings.anonymous_query_enabled:
-        raise RuntimeError("Anonymous generation requires anonymous queries")
+    _settings.validate_anonymous_features()
     if anonymous_local_provider_factory is not None and not callable(anonymous_local_provider_factory):
         raise ValueError("Anonymous generation requires a trusted local provider factory")
     app = FastAPI(
@@ -154,7 +155,7 @@ def create_application(*, anonymous_local_provider_factory=None) -> FastAPI:
         lifespan=lifespan,
     )
 
-    app.state.upload_admission = UploadAdmission(_settings)
+    app.state.upload_admission = UploadAdmission(_settings, authorize_session_upload)
     app.state.session_http_admission = SessionHTTPAdmission(_settings)
     app.add_middleware(RequestBodyLimitMiddleware, settings=_settings)
 

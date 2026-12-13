@@ -60,7 +60,7 @@ class SessionVectorIndex:
 
         self.pdfs = pdfs
         self.clock = pdfs.clock
-        self.root = pdfs.repository.path.parent / "vectors"
+        self.root = pdfs.repository.vector_directory
         account = Path(settings.chroma_persist_dir).resolve()
         if ((not cleanup_only and settings.embedding_model != MODEL) or self.root.resolve() != self.root
                 or any(a.is_relative_to(b) or b.is_relative_to(a)
@@ -71,13 +71,28 @@ class SessionVectorIndex:
         self._client = None
         self._model = None
 
+    def _validate_root(self):
+        if (self.root.resolve() != self.root or not self.root.is_dir()
+                or not os.access(self.root, os.W_OK | os.X_OK)):
+            raise RuntimeError("Private vector directory required")
+        info = self.root.stat()
+        if info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise RuntimeError("Private vector directory required")
+
     def initialize(self):
         self.root.mkdir(mode=0o700, exist_ok=True)
-        info = self.root.stat()
-        if self.root.is_symlink() or info.st_uid != os.geteuid() or info.st_mode & 0o077:
-            raise RuntimeError("Private vector directory required")
+        self._validate_root()
         self._client = chromadb.PersistentClient(path=str(self.root),
                                                 settings=ChromaSettings(anonymized_telemetry=False))
+
+    async def check_readiness(self) -> None:
+        def probe():
+            self._validate_root()
+            if self._client is None:
+                raise RuntimeError("Private vector client is unavailable")
+            self._client.heartbeat()
+
+        await self.pdfs._io(probe)
 
     async def close(self):
         if self._client is not None:

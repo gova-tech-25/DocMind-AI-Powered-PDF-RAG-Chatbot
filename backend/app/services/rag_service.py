@@ -17,7 +17,7 @@ from pypdf import PdfReader
 from app.config import get_settings
 from app.core.exceptions import DocumentFailure
 from app.database import get_chroma_client, get_user_collection_name
-from app.models import SourceCitation
+from app.core.citations import SourceCitation
 from app.utils.logging import get_logger
 
 if TYPE_CHECKING:
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from langchain_huggingface import HuggingFaceEmbeddings
     from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-    from app.services.document_service import RetrievalDocument
+    from app.core.retrieval_types import RetrievalDocument
 
 logger = get_logger(__name__)
 

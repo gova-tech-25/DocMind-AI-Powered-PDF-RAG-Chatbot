@@ -1,11 +1,21 @@
 import type { StreamEvent } from '@/types';
 
 /** Parse complete SSE frames while retaining a partial line and UTF-8 sequence. */
-export async function consumeQueryStream(
+export function consumeQueryStream(
   body: ReadableStream<Uint8Array>,
   requestId: string,
   signal: AbortSignal,
   onEvent: (event: StreamEvent) => void,
+): Promise<void> {
+  return consumeEventStream(body, signal, (value) => readEvent(value, requestId), onEvent);
+}
+
+/** Share SSE framing while keeping each query endpoint's event contract separate. */
+export async function consumeEventStream<Event extends { type: string }>(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  decodeEvent: (value: unknown) => Event | null,
+  onEvent: (event: Event) => void,
 ): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -28,7 +38,7 @@ export async function consumeQueryStream(
       } catch {
         return;
       }
-      const event = readEvent(parsed, requestId);
+      const event = decodeEvent(parsed);
       if (!event || (event.type === 'start' && started)) return;
       if (event.type === 'start') started = true;
       if (!started && event.type !== 'error' && event.type !== 'cancelled') return;

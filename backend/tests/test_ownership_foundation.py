@@ -17,10 +17,9 @@ from app.ownership import (AuthorizedSelection, JobKind, OwnedResource, OwnerCon
                            ResourceKey, ResourceKind, _issue_owner, authorize_listing, authorize_resource, authorize_selection,
                            job_namespace, namespace, owner_directory, owner_metadata, pdf_path,
                            resource_key, vector_filter)
-from app.sessions.authorization import (SessionAuthorizer, authorize_session_upload, require_account_owner,
+from app.sessions.authorization import (SessionAuthorizer, authorize_session_upload,
                                          require_session_owner)
 from app.sessions.http import CSRF_HEADER, HTTPS_COOKIE, csrf_token
-from app.services.auth_service import create_access_token
 from test_anonymous_session_api import api, create, mutation_headers, ORIGIN
 from test_request_admission import BODY, TYPE, PATH
 
@@ -69,9 +68,6 @@ def protected(api):
     @api.app.post("/fixture/owner")
     async def mutate(payload: dict, owner: OwnerContext = Depends(require_session_owner)):
         return {"authorized": True}
-    @api.app.get("/fixture/account")
-    async def get_account(owner: OwnerContext = Depends(require_account_owner)):
-        return {"owner_type": owner.owner_type.value}
     return api
 
 
@@ -312,40 +308,6 @@ def test_actual_chroma_namespace_and_metadata_filter_compatibility(api, owners, 
         vector_filter(owners.b, selected)
     with pytest.raises(TypeError):
         AuthorizedSelection(owner_type=OwnerType.SESSION, document_ids=("doc",))
-
-
-def test_route_specific_account_anonymous_separation(api, protected, owners, monkeypatch):
-    from app.core import security
-    identifier = "507f1f77bcf86cd799439011"
-    async def user(user_id):
-        return SimpleNamespace(id=identifier, is_active=True) if user_id == identifier else None
-    monkeypatch.setattr(security, "get_user_by_id", user)
-    jwt = create_access_token(identifier)
-    both = {**headers(owners.ca), "Authorization": "Bearer " + jwt}
-    assert api.http.get("/fixture/account", headers=both).json() == {"owner_type": "account"}
-    assert api.http.get("/fixture/owner", headers=both).status_code == 400
-    assert api.http.get("/fixture/account", headers=headers(owners.ca)).status_code == 401
-    assert api.http.get("/fixture/account", headers={**headers(owners.ca), "Authorization": "Bearer invalid"}).status_code == 401
-    assert api.http.get("/fixture/account", headers={**headers("invalid"), "Authorization": "Bearer " + jwt}).status_code == 200
-    assert api.http.get("/fixture/owner", headers={"Origin": ORIGIN, "Authorization": "Bearer " + jwt}).status_code == 400
-
-
-def test_account_revalidation_cannot_switch_owner_or_accept_session_context(api, owners, monkeypatch):
-    from fastapi.security import HTTPAuthorizationCredentials
-    from app.core import security
-    from app.sessions.authorization import require_account_owner, revalidate_account_owner
-    a, b = "507f1f77bcf86cd799439011", "507f1f77bcf86cd799439012"
-    async def user(identifier):return SimpleNamespace(id=identifier, is_active=True)
-    monkeypatch.setattr(security, "get_user_by_id", user)
-    ca = HTTPAuthorizationCredentials(scheme="Bearer", credentials=create_access_token(a))
-    cb = HTTPAuthorizationCredentials(scheme="Bearer", credentials=create_access_token(b))
-    verified = run(api, security.get_current_user, ca)
-    context = run(api, require_account_owner, user=verified, credentials=ca)
-    assert run(api, revalidate_account_owner, context, ca).owner_id == a
-    for owner, credential in [(context, cb), (owners.a, ca)]:
-        with pytest.raises(HTTPException) as caught:
-            run(api, revalidate_account_owner, owner, credential)
-        assert caught.value.status_code == 401
 
 
 def upload_app(api, monkeypatch):

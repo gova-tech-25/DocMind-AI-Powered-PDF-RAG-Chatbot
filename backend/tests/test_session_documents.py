@@ -58,7 +58,7 @@ def raw_upload(api, headers, event):
 def test_opt_in_listing_pdf_and_deletion(pdf_api):
     api = pdf_api
     paths = api.app.openapi()["paths"]
-    assert len(paths) == 30
+    assert len(paths) == 10
     assert "application/pdf" in paths[BASE + "/{identifier}/content"]["get"]["responses"]["200"]["content"]
     created, _ = create(api)
     result = upload(api, created, name="Résumé.pdf")

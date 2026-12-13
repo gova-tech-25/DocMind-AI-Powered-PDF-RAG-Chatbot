@@ -1,15 +1,9 @@
-"""Explicit anonymous/account authorization adapters; no public routes or fallback."""
+"""Authorize anonymous sessions and revalidate their owner contexts."""
 
-from datetime import datetime, timezone
-
-from fastapi import Depends, Request
-from fastapi.security import HTTPAuthorizationCredentials
+from fastapi import Request
 
 from app.config import Settings, get_settings
-from app.core.security import get_current_user, security
-from app.models import User
 from app.ownership import OwnerContext, OwnerType, _issue_owner, denied, require_identity
-from app.services.auth_service import decode_token
 from app.sessions.http import cookie_credential, error, require_csrf, validate_session_request
 from app.sessions.repository import SessionStoreUnavailable
 from app.sessions.service import AnonymousSessionService
@@ -66,38 +60,5 @@ async def require_session_owner(request: Request) -> OwnerContext:
 
 
 async def authorize_session_upload(request: Request) -> OwnerContext:
-    """Inject into UploadAdmission.authorize for FUTURE routes, before parsing.
-
-    An endpoint must revalidate after the body and before protected writes.
-    Production upload routes continue using their original account callback.
-    """
+    """Check the active session and CSRF before parsing the upload body."""
     return await session_authorizer(request).authorize(request, mutation=True)
-
-
-def _account_context(user: User, credentials: HTTPAuthorizationCredentials | None) -> OwnerContext:
-    try:
-        claims = decode_token(credentials.credentials) if credentials else {}
-        if (claims.get("type") != "access" or claims.get("sub") != str(user.id)
-                or type(claims.get("exp")) is not int):
-            raise ValueError
-        deadline = datetime.fromtimestamp(claims["exp"], timezone.utc)
-        return _issue_owner(OwnerType.ACCOUNT, str(user.id), deadline)
-    except (ValueError, OverflowError, OSError):
-        raise denied() from None
-
-
-async def require_account_owner(user: User = Depends(get_current_user),
-                                credentials: HTTPAuthorizationCredentials | None = Depends(security)) -> OwnerContext:
-    # Reuse account auth (one User lookup). The second local JWT decode extracts
-    # its verified deadline; no account identity comes from anonymous cookies.
-    return _account_context(user, credentials)
-
-
-async def revalidate_account_owner(owner: OwnerContext, credentials: HTTPAuthorizationCredentials) -> OwnerContext:
-    require_identity(owner)
-    if owner.owner_type != OwnerType.ACCOUNT:
-        raise denied()
-    current = _account_context(await get_current_user(credentials), credentials)
-    if current.owner_id != owner.owner_id:
-        raise denied()
-    return current

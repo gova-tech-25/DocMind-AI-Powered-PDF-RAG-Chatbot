@@ -1,36 +1,11 @@
 name: pdf-rag-chatbot
 
 services:
-  mongodb:
-    image: mongo:7
-    restart: unless-stopped
-    volumes:
-      - mongodb_data:/data/db
-    healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   backend:
     build: ./backend
     restart: unless-stopped
     environment:
       DEBUG: "false"
-      MONGODB_URI: "mongodb://mongodb:27017"
-      MONGODB_DB: "pdf_chatbot"
       CHROMA_PERSIST_DIR: "/app/vectorstore"
       UPLOAD_DIR: "/app/uploads"
       MAX_FILE_SIZE_MB: "${MAX_FILE_SIZE_MB:-50}"
@@ -60,6 +35,7 @@ services:
       ANONYMOUS_SESSION_OPERATION_LIMIT: "${ANONYMOUS_SESSION_OPERATION_LIMIT:-128}"
       ANONYMOUS_SESSION_OPERATION_POLL_SECONDS: "${ANONYMOUS_SESSION_OPERATION_POLL_SECONDS:-1}"
       ANONYMOUS_SESSION_COMPLETED_RETENTION_SECONDS: "${ANONYMOUS_SESSION_COMPLETED_RETENTION_SECONDS:-86400}"
+      ANONYMOUS_PDF_ROOT: "${ANONYMOUS_PDF_ROOT:-}"
       ANONYMOUS_PDF_ENABLED: "${ANONYMOUS_PDF_ENABLED:-false}"
       ANONYMOUS_INDEX_ENABLED: "${ANONYMOUS_INDEX_ENABLED:-false}"
       ANONYMOUS_CONVERSATIONS_ENABLED: "${ANONYMOUS_CONVERSATIONS_ENABLED:-false}"
@@ -68,11 +44,7 @@ services:
       ANONYMOUS_GENERATION_ENABLED: "${ANONYMOUS_GENERATION_ENABLED:-false}"
       ANONYMOUS_QUERY_CONCURRENCY: "${ANONYMOUS_QUERY_CONCURRENCY:-4}"
       ANONYMOUS_GENERATION_TIMEOUT_SECONDS: "${ANONYMOUS_GENERATION_TIMEOUT_SECONDS:-45}"
-      REDIS_URL: "${REDIS_URL-redis://redis:6379/0}"
       SECRET_KEY: "${SECRET_KEY:?Set SECRET_KEY to a unique signing key of at least 32 characters}"
-      WS_ALLOWED_ORIGINS: "${WS_ALLOWED_ORIGINS:-[]}"
-      WS_ALLOW_INSECURE_LOCAL: "${WS_ALLOW_INSECURE_LOCAL:-false}"
-      WS_TICKET_TTL_SECONDS: "${WS_TICKET_TTL_SECONDS:-30}"
       FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-}"
       LLM_PROVIDER: "${LLM_PROVIDER:-gemini}"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
@@ -95,9 +67,6 @@ services:
       - backend_temporary_sessions:/app/temporary-sessions
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    depends_on:
-      mongodb:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=8)"]
       interval: 15s
@@ -115,8 +84,6 @@ services:
         condition: service_healthy
 
 volumes:
-  mongodb_data:
-  redis_data:
   backend_uploads:
   backend_vectorstore:
   backend_logs:

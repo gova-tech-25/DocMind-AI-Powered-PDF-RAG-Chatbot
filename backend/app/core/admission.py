@@ -16,14 +16,12 @@ from fastapi import HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from pymongo.errors import PyMongoError
 from python_multipart.multipart import parse_options_header
 from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.config import Settings
-from app.core.security import get_current_user, security
 
 
 def rejection(status: int, code: str, message: str, *, retry: bool = False) -> HTTPException:
@@ -114,13 +112,9 @@ class StrictMultipartParser(MultiPartParser):
             raise
 
 
-async def authorize_account_upload(request: Request):
-    return await get_current_user(await security(request))
-
-
 class UploadAdmission:
     def __init__(self, settings: Settings,
-                 authorize: Callable[[Request], Awaitable[object]] = authorize_account_upload):
+                 authorize: Callable[[Request], Awaitable[object]]):
         self.settings = settings
         self.authorize = authorize
         self._capacity = BoundedSemaphore(settings.upload_max_concurrent)
@@ -154,10 +148,7 @@ class UploadRoute(APIRoute):
             if length is not None and length > limit:
                 raise rejection(413, "request_too_large", "The request body exceeds the configured limit.")
             with admission.claim():
-                try:
-                    await self.authorize_upload(request, admission)
-                except PyMongoError:
-                    raise rejection(503, "authorization_unavailable", "Authorization is temporarily unavailable.") from None
+                await self.authorize_upload(request, admission)
                 content_type, _ = parse_options_header(request.headers.get("content-type", ""))
                 if content_type != b"multipart/form-data":
                     raise rejection(415, "unsupported_content_type", "Use multipart/form-data for PDF uploads.")

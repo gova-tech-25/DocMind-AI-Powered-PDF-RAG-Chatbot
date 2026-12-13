@@ -9,8 +9,8 @@ from uuid import UUID
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
-from app.api.v1.query.query import QueryStreamingResponse
 from app.api.v1.session_conversations import ConversationRoute, Owner, _identifier
+from app.core.sse import QueryStreamingResponse
 from app.sessions.http import error
 
 

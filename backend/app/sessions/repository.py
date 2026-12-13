@@ -91,6 +91,16 @@ class SessionRepository:
         self._open = False
         self._anchor: sqlite3.Connection | None = None
 
+    @property
+    def pdf_directory(self) -> Path:
+        """Default PDF directory in the private temporary store."""
+        return self.path.parent / "pdfs"
+
+    @property
+    def vector_directory(self) -> Path:
+        """Shared location for the anonymous index and its recovery cleanup."""
+        return self.path.parent / "vectors"
+
     async def _thread(self, operation):
         task = asyncio.create_task(asyncio.to_thread(operation))
         cancelled = False
@@ -210,6 +220,19 @@ class SessionRepository:
         async with self._gate:
             self._open = False
             await self._thread(self._close_anchor)
+
+    async def check_readiness(self) -> None:
+        """Check the current SQLite file and schema without creating a database."""
+        def probe():
+            if self.path.is_symlink() or self.path.parent.is_symlink():
+                raise SessionStoreUnavailable()
+            with closing(sqlite3.connect(f"{self.path.as_uri()}?mode=rw", uri=True,
+                                         timeout=self.busy_timeout_ms / 1000)) as db:
+                db.execute("SELECT owner_id FROM anonymous_sessions LIMIT 1").fetchone()
+
+        if not self._open:
+            raise SessionStoreUnavailable()
+        await self._thread(probe)
 
     async def _transaction(self, operation):
         async with self._gate:

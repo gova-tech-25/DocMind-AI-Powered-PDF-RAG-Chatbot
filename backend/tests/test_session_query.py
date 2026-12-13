@@ -67,7 +67,7 @@ def events(response):
 def test_gate_and_openapi(api, monkeypatch):
     from app import main
 
-    assert len(api.app.openapi()["paths"]) == 25
+    assert len(api.app.openapi()["paths"]) == 5
     assert not any(p.endswith("/conversations/{identifier}/query/stream") for p in api.app.openapi()["paths"])
     monkeypatch.setattr(main._settings, "anonymous_query_enabled", True)
     with pytest.raises(RuntimeError, match="require conversations and private indexing"):

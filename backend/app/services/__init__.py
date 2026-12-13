@@ -5,21 +5,9 @@ from __future__ import annotations
 from importlib import import_module
 
 _EXPORTS = {
-    "auth_service": ("auth_service", None),
-    "chat_service": ("chat_service", None),
-    "document_service": ("document_service", None),
     "llm_service": ("llm_service", None),
     "provider_config": ("provider_config", None),
     "rag_service": ("rag_service", None),
-    "authenticate_user": ("auth_service", "authenticate_user"),
-    "create_access_token": ("auth_service", "create_access_token"),
-    "create_refresh_token": ("auth_service", "create_refresh_token"),
-    "create_user": ("auth_service", "create_user"),
-    "decode_token": ("auth_service", "decode_token"),
-    "get_user_by_email": ("auth_service", "get_user_by_email"),
-    "get_user_by_id": ("auth_service", "get_user_by_id"),
-    "hash_password": ("auth_service", "hash_password"),
-    "verify_password": ("auth_service", "verify_password"),
     "get_llm": ("llm_service", "get_llm"),
     "answer_question": ("llm_service", "answer_question"),
     "add_documents_to_vectorstore": ("rag_service", "add_documents_to_vectorstore"),

@@ -1,4 +1,4 @@
-"""Immutable session metadata, independent of account/Beanie ownership models."""
+"""Immutable anonymous session metadata."""
 
 from dataclasses import dataclass, field
 from datetime import datetime

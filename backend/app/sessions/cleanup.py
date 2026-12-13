@@ -42,7 +42,7 @@ class VectorCleanup:
     def __init__(self, pdfs, index):
         self.pdfs = pdfs
         self.index = index
-        self.root = pdfs.repository.path.parent / "vectors"
+        self.root = pdfs.repository.vector_directory
 
     def _storage(self, inspect):
         if self.index is not None:

@@ -33,28 +33,15 @@ class Settings(BaseSettings):
     )
 
     # App
-    app_name: str = "PDF RAG Chatbot API"
     debug: bool = False
     api_v1_prefix: str = "/api/v1"
-
-    # MongoDB
-    mongodb_uri: str = "mongodb://localhost:27017"
-    mongodb_db: str = "pdf_chatbot"
 
     # ChromaDB
     chroma_persist_dir: str = "./vectorstore"
     chroma_collection_prefix: str = "user_"
 
-    # Auth
+    # Anonymous session CSRF signing
     secret_key: str = Field(..., min_length=32)
-    algorithm: str = "HS256"
-    access_token_expire_minutes: int = 30
-    refresh_token_expire_days: int = 30
-
-    # WebSocket query authentication
-    ws_allowed_origins: Annotated[List[str], NoDecode] = Field(default_factory=list)
-    ws_allow_insecure_local: bool = False
-    ws_ticket_ttl_seconds: int = Field(30, ge=1, le=60)
 
     # LLM Providers
     llm_provider: str = "gemini"
@@ -72,9 +59,6 @@ class Settings(BaseSettings):
     # Embeddings
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
 
-    # Retrieval
-    retrieval_k: int = 4
-
     # File Upload
     upload_dir: str = "./uploads"
     max_file_size_mb: int = 50
@@ -88,7 +72,7 @@ class Settings(BaseSettings):
     upload_body_timeout_seconds: float = Field(120, gt=0, allow_inf_nan=False)
     json_body_bytes: int = Field(1024 * 1024, ge=1)
 
-    # Private anonymous-session foundation; account routes do not consume it yet.
+    # Private anonymous-session storage and limits.
     anonymous_session_db_path: str = Field(default_factory=default_session_database)
     anonymous_session_inactivity_seconds: int = Field(3600, ge=1, le=31_536_000)
     anonymous_session_busy_timeout_ms: int = Field(250, ge=1, le=5000)
@@ -117,9 +101,6 @@ class Settings(BaseSettings):
     anonymous_conversations_per_session: int = Field(100, ge=1, le=1000)
     anonymous_pdf_root: str | None = None
 
-    # Redis
-    redis_url: Optional[str] = None
-
     # CORS
     cors_origins: Annotated[List[str], NoDecode] = [
         "http://localhost:5173",
@@ -130,6 +111,19 @@ class Settings(BaseSettings):
 
     # Logging
     log_level: str = "INFO"
+
+    def validate_anonymous_features(self) -> None:
+        """Fail closed on inconsistent feature selections before registering routes."""
+        if self.anonymous_conversations_enabled and not self.anonymous_pdf_enabled:
+            raise RuntimeError("Anonymous conversations require private anonymous PDF storage")
+        if self.anonymous_index_enabled and not self.anonymous_pdf_enabled:
+            raise RuntimeError("Anonymous indexing requires private anonymous PDF storage")
+        if self.anonymous_query_enabled and not (
+            self.anonymous_conversations_enabled and self.anonymous_index_enabled
+        ):
+            raise RuntimeError("Anonymous queries require conversations and private indexing")
+        if self.anonymous_generation_enabled and not self.anonymous_query_enabled:
+            raise RuntimeError("Anonymous generation requires anonymous queries")
 
     @field_validator("anonymous_session_db_path")
     @classmethod
@@ -166,7 +160,7 @@ class Settings(BaseSettings):
             raise ValueError("Set SECRET_KEY to a unique signing key of at least 32 characters")
         return value
 
-    @field_validator("cors_origins", "allowed_extensions", "ws_allowed_origins", "anonymous_session_allowed_origins", mode="before")
+    @field_validator("cors_origins", "allowed_extensions", "anonymous_session_allowed_origins", mode="before")
     @classmethod
     def _split_comma(cls, v):
         if isinstance(v, str):
@@ -179,9 +173,9 @@ class Settings(BaseSettings):
             return [s.strip() for s in v.split(",") if s.strip()]
         return v
 
-    @field_validator("ws_allowed_origins", "anonymous_session_allowed_origins")
+    @field_validator("anonymous_session_allowed_origins")
     @classmethod
-    def _validate_ws_origins(cls, values: list[str]) -> list[str]:
+    def _validate_anonymous_origins(cls, values: list[str]) -> list[str]:
         for value in values:
             origin = urlsplit(value)
             if (
@@ -190,7 +184,7 @@ class Settings(BaseSettings):
                 or origin.path or "*" in value or any(c.isspace() or c in "?#" for c in value)
                 or value != f"{origin.scheme}://{origin.netloc}"
             ):
-                raise ValueError("Set WS_ALLOWED_ORIGINS to exact HTTP(S) origins")
+                raise ValueError("Set ANONYMOUS_SESSION_ALLOWED_ORIGINS to exact HTTP(S) origins")
             _ = origin.port
         return values
 

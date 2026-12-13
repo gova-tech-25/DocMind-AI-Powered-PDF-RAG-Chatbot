@@ -3,21 +3,22 @@
 from io import BytesIO
 from types import SimpleNamespace
 
-from fastapi import UploadFile
 from pypdf import PdfReader, PdfWriter
 import pytest
 
 from app.core.exceptions import DocumentFailure
 from app.services import rag_service
-from app.services.document_service import DocumentService, RetrievalDocument
-from test_document_lifecycle import _image_only_pdf
+from app.core.retrieval_types import RetrievalDocument
+from test_anonymous_session_api import api, create
 from test_rag_pipeline import _pdf
+from test_session_documents import files, pdf_api
+from test_session_vector_index import add, docrow, fake_index, index_api, index_post, pdf
 
 
 def _document(*pages, password=None):
     writer = PdfWriter()
     for text in pages:
-        source = _image_only_pdf() if text is None else _pdf(text)
+        source = pdf("", image_only=True) if text is None else _pdf(text)
         writer.append(PdfReader(BytesIO(source)))
     if password is not None:
         writer.encrypt(password)
@@ -35,7 +36,7 @@ def _document(*pages, password=None):
 def test_extraction_preserves_original_pages_and_citations(tmp_path, monkeypatch, pages, indexes):
     path = tmp_path / "synthetic.pdf"
     path.write_bytes(_document(*pages))
-    documents, count = DocumentService._extract(path)
+    documents, count = rag_service.read_pdf_pages(path)
     assert count == len(pages)
     assert [d.metadata for d in documents] == [{"source": path.name, "page": i} for i in indexes]
     assert [d.page_content for d in documents] == [pages[i] for i in indexes]
@@ -60,28 +61,25 @@ def test_encrypted_pdf_is_rejected_even_with_empty_password(tmp_path, password):
     path = tmp_path / "encrypted.pdf"
     path.write_bytes(_document("Private synthetic text", password=password))
     with pytest.raises(DocumentFailure) as error:
-        DocumentService._extract(path)
+        rag_service.read_pdf_pages(path)
     assert error.value.code == "encrypted_pdf"
     assert "Private synthetic text" not in error.value.message
 
 
-@pytest.mark.parametrize("contents, code", [
-    (b"", "empty_pdf"),
+@pytest.mark.parametrize("contents,code", [
+    (None, "empty_pdf"),
     (b"%PDF-1.7\nSynthetic malformed contents", "invalid_pdf"),
-    (None, "no_extractable_text"),
+    ("scanned", "no_extractable_text"),
 ])
-async def test_extraction_failure_removes_saved_pdf_before_insertion(tmp_path, contents, code):
-    service = DocumentService()
-    service.upload_dir = tmp_path
-    data = _image_only_pdf() if contents is None else contents
-    upload = UploadFile(BytesIO(data), filename="synthetic.pdf")
-    try:
-        with pytest.raises(DocumentFailure) as error:
-            await service.upload_and_process(upload, SimpleNamespace(id="synthetic-owner"))
-        assert error.value.code == code
-        assert "Synthetic malformed contents" not in error.value.message
-        assert str(tmp_path) not in error.value.message
-        assert not list(tmp_path.rglob("*.pdf"))
-        assert not list(tmp_path.rglob("*.part"))
-    finally:
-        await upload.close()
+def test_parser_failures_leave_no_index_or_staged_file(fake_index, contents, code):
+    api, index = fake_index
+    session, _ = create(api)
+    data = pdf() if contents is None else pdf("", image_only=True) if contents == "scanned" else contents
+    identifier = add(api, session, data)
+    response = index_post(api, session, identifier)
+    assert response.json()["detail"]["code"] == code
+    assert "Synthetic malformed contents" not in response.text
+    assert str(api.repo.path.parent) not in response.text
+    assert docrow(api, identifier)["status"] == "error"
+    assert not index._client.list_collections()
+    assert all(path.suffix != ".part" for path in files(api))
