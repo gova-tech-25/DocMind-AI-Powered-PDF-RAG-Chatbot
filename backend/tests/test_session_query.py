@@ -319,7 +319,7 @@ def test_duplicate_and_capacity_do_not_release_active_work(synthetic_query, monk
     api, index = synthetic_query
     session, _, root, doc = setup(api)
     select(api, session, root, doc)
-    api.app.state.session_queries.concurrency = 1
+    api.app.state.resource_admission.query.running = 1
     started, release = Event(), Event()
     original = index._embed
 
@@ -482,6 +482,7 @@ def test_replay_reopens_existing_database_without_vector_or_provider(synthetic_q
     select(api, session, root, doc)
     request_id = str(uuid4())
     first = events(send(api, session, root, request_id=request_id))
+    api.close()
     with TestClient(main.create_application(), base_url=ORIGIN) as fresh:
         fresh.app.state.anonymous_sessions.clock = api.clock
 

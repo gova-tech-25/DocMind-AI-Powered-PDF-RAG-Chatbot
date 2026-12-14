@@ -1,25 +1,66 @@
 """Opt-in anonymous PDF endpoints, independent of account resources."""
 
+import asyncio
+from contextlib import asynccontextmanager
+from tempfile import gettempdir
 from urllib.parse import quote
 
+from anyio import CancelScope, create_task_group
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from app.core.admission import UploadRoute, rejection
-from app.ownership import OwnerContext, not_found
+from app.ownership import OwnerContext, denied, not_found
 from app.sessions.authorization import authorize_session_upload, require_session_owner
+from app.sessions.quotas import QuotaExceeded
 from app.sessions.repository import SessionStoreUnavailable
 from app.sessions.pdf_storage import DOCUMENT_ID
 
 
 class SessionUploadRoute(UploadRoute):
     async def authorize_upload(self, request, admission):
-        await authorize_session_upload(request)
+        return await authorize_session_upload(request)
+
+    @asynccontextmanager
+    async def upload_scope(self, request, admission, owner, wire_bytes):
+        disk = request.app.state.resource_admission.disk
+        read = request.receive
+        with admission.claim_owner(owner.owner_id), disk.reserve(gettempdir(), wire_bytes):
+            async with request.app.state.session_operations.register(owner) as operation:
+                request.state.upload_operation = operation
+
+                async def receive():
+                    with CancelScope() as scope:
+                        async with create_task_group() as watchers:
+                            async def stop():
+                                await operation.cancelled.wait()
+                                scope.cancel()
+
+                            watchers.start_soon(stop)
+                            try:
+                                return await read()
+                            finally:
+                                watchers.cancel_scope.cancel()
+                    raise denied()
+
+                yield receive
+
+
+class SessionIndexRoute(APIRoute):
+    def get_route_handler(self):
+        original = super().get_route_handler()
+
+        async def admit(request):
+            with request.app.state.resource_admission.index_request():
+                return await original(request)
+
+        return admit
 
 
 router = APIRouter(prefix="/session/documents", tags=["anonymous PDFs"], route_class=SessionUploadRoute)
-index_router = APIRouter(prefix="/session/documents", tags=["anonymous PDFs"])
+index_router = APIRouter(prefix="/session/documents", tags=["anonymous PDFs"], route_class=SessionIndexRoute)
 
 
 class DocumentView(BaseModel):
@@ -46,36 +87,36 @@ def _store(request):
     return request.app.state.session_pdfs
 
 
-async def _upload(request, owner, files, *, partial):
+async def _upload(request, files, *, partial):
     storage = _store(request)
-    async with request.app.state.session_operations.register(owner) as operation:
-        results = []
-        for file in files:
-            await operation.checkpoint()
-            try:
-                result = await storage.save(operation, file)
-            except HTTPException as exc:
-                if not partial or exc.status_code not in {400, 413, 415}:
-                    raise
-                results.append(BatchItem(error=exc.detail["code"]))
-            except SessionStoreUnavailable:
-                raise rejection(503, "pdf_storage_unavailable", "PDF storage is temporarily unavailable.") from None
-            else:
-                results.append(BatchItem(document=_view(result)))
+    operation = request.state.upload_operation
+    results = []
+    for file in files:
         await operation.checkpoint()
-        return results
+        try:
+            result = await storage.save(operation, file)
+        except HTTPException as exc:
+            if not partial or (not isinstance(exc, QuotaExceeded) and exc.status_code not in {400, 413, 415}):
+                raise
+            results.append(BatchItem(error=exc.detail["code"]))
+        except SessionStoreUnavailable:
+            raise rejection(503, "pdf_storage_unavailable", "PDF storage is temporarily unavailable.") from None
+        else:
+            results.append(BatchItem(document=_view(result)))
+    await operation.checkpoint()
+    return results
 
 
 @router.post("/upload", status_code=201, response_model=DocumentView)
 async def upload(request: Request, file: UploadFile = File(),
                  owner: OwnerContext = Depends(require_session_owner)):
-    return (await _upload(request, owner, [file], partial=False))[0].document
+    return (await _upload(request, [file], partial=False))[0].document
 
 
 @router.post("/upload-multi", response_model=list[BatchItem])
 async def upload_multi(request: Request, files: list[UploadFile] = File(),
                        owner: OwnerContext = Depends(require_session_owner)):
-    return await _upload(request, owner, files, partial=True)
+    return await _upload(request, files, partial=True)
 
 
 @router.get("", response_model=list[DocumentView])
@@ -191,9 +232,36 @@ async def delete_document(request: Request, identifier: str,
 @index_router.post("/{identifier}/index", response_model=DocumentView)
 async def index_document(request: Request, identifier: str,
                          owner: OwnerContext = Depends(require_session_owner)):
+    async def wait_for_disconnect():
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+
     try:
         async with request.app.state.session_operations.register(owner) as operation:
-            row = await request.app.state.session_index.index_document(operation, _identifier(identifier))
+            index = request.app.state.session_index
+            work = asyncio.create_task(index.index_document(operation, _identifier(identifier)))
+            disconnect = asyncio.create_task(wait_for_disconnect())
+            try:
+                done, _ = await asyncio.wait((work, disconnect), return_when=asyncio.FIRST_COMPLETED)
+                if disconnect in done:
+                    disconnect.result()
+                    raise rejection(499, "pdf_parser_cancelled", "Document indexing was cancelled.")
+                row = work.result()
+            finally:
+                disconnect.cancel()
+                if not work.done():
+                    work.cancel()
+                with CancelScope(shield=True):
+                    joined = asyncio.gather(work, disconnect, return_exceptions=True)
+                    cancelled = None
+                    while not joined.done():
+                        try:
+                            await asyncio.shield(joined)
+                        except asyncio.CancelledError as exc:
+                            if cancelled is None:
+                                cancelled = exc
+                    if cancelled is not None:
+                        raise cancelled
             await operation.checkpoint()
             return _view(row)
     except SessionStoreUnavailable:

@@ -52,7 +52,7 @@ class SessionLifecycle:
     def __init__(self, service, operations, *, sweep_seconds=60, batch_size=25,
                  drain_seconds=2, handler_seconds=5, retry_seconds=5, retry_max_seconds=3600,
                  handlers=(), required_stores=frozenset(), wait=asyncio.sleep, retention_seconds=86400,
-                 remove_resources=False):
+                 remove_resources=False, document_recovery=None):
         if (not 0.05 <= sweep_seconds <= 3600 or type(batch_size) is not int or not 1 <= batch_size <= 1000
                 or not 0 < drain_seconds <= 30 or not 0 < handler_seconds <= 30
                 or not 0 < retry_seconds <= retry_max_seconds <= 86400 or not 3600 <= retention_seconds <= 604800):
@@ -73,6 +73,7 @@ class SessionLifecycle:
         self.retry_max_seconds = retry_max_seconds
         self.handlers = tuple(handlers)  # Explicit order is the adapter contract.
         self.remove_resources = remove_resources
+        self.document_recovery = document_recovery
         if remove_resources and not {ResourceStore.PDF, ResourceStore.VECTOR} <= set(stores):
             raise ValueError("SQLite cleanup requires both external storage checks.")
         self.wait = wait
@@ -84,7 +85,8 @@ class SessionLifecycle:
         self._handlers_running = {}  # Task references only; never copied resource contents.
         self._counts = {key:0 for key in ('sweeps','overlap_skipped','expiration_candidates','recovered','claims',
                                          'completed','retries','storage_failures','handler_failures','purged',
-                                         'reopened_unverified')}
+                                         'reopened_unverified','document_recovered','document_deferred',
+                                         'document_unresolved')}
 
     def _count(self, key, amount=1):
         self._counts[key] = min(self._counts[key]+amount,2**63-1)
@@ -202,6 +204,11 @@ class SessionLifecycle:
                 self._count('purged',await self.journal.purge_completed(
                     retention_seconds=self.retention_seconds,limit=self.batch_size,
                     require_verified=self.remove_resources))
+                if self.document_recovery is not None and not self._stopping and not self._handlers_running:
+                    recovered = await self.document_recovery.step(limit=self.batch_size)
+                    for source, counter in (("completed", "document_recovered"), ("deferred", "document_deferred"),
+                                            ("unresolved", "document_unresolved")):
+                        self._count(counter, recovered[source])
                 logger.info("Anonymous lifecycle sweep: {}",self.diagnostics())
                 return True
             except SessionStoreUnavailable:
@@ -223,6 +230,11 @@ class SessionLifecycle:
             raise RuntimeError("Lifecycle workers may only start once.")
         await self.sweep()  # Reconcile startup even after an ungraceful prior exit.
         self._tasks = [asyncio.create_task(self._monitor()),asyncio.create_task(self.operations.monitor())]
+
+    @property
+    def idle(self):
+        return (not self.operations.active_count and not self._handlers_running
+                and not self._sweep_lock.locked() and all(task.done() for task in self._tasks))
 
     async def stop(self):
         self._stopping = True

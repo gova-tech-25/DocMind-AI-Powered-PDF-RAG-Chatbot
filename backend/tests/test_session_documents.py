@@ -242,7 +242,11 @@ def test_durable_obligation_and_startup_reconciliation(pdf_api, monkeypatch, sta
         if stage == "write":
             raise OSError("synthetic write failure")
         return real_chunk(row, suffix, data, start=start)
+    def unverified(*args):
+        raise OSError("synthetic cleanup outage")
+
     with monkeypatch.context() as patch:
+        patch.setattr(storage, "_remove", unverified)
         patch.setattr(storage, "_chunk", observe)
         if stage == "publish":
             def broken(row):
@@ -257,7 +261,10 @@ def test_durable_obligation_and_startup_reconciliation(pdf_api, monkeypatch, sta
     draft = rows(api)[0]
     assert draft["status"] == "uploading" and draft["file_size"] == 0
     assert api.http.get(BASE + "/" + draft["id"] + "/content").status_code == 404
-    assert bool(files(api)) == (stage == "metadata")
+    assert draft["quota_document"] == 1 and draft["pdf_bytes_charge"] == len(PDF)
+    assert {file.suffix for file in files(api)} == {
+        "write": set(), "publish": {".part"}, "metadata": {".pdf"},
+    }[stage]
     async def restart_storage():
         from app.sessions.pdf_storage import SessionPDFStorage
         from app.sessions.repository import SessionRepository
@@ -268,7 +275,9 @@ def test_durable_obligation_and_startup_reconciliation(pdf_api, monkeypatch, sta
         finally:
             await restarted.close()
     api.http.portal.call(restart_storage)
-    assert rows(api)[0]["status"] == "error" and not files(api)
+    draft = rows(api)[0]
+    assert draft["status"] == "error" and not files(api)
+    assert draft["quota_document"] == draft["pdf_bytes_charge"] == 0
 
 
 def test_delete_failure_preserves_retry_metadata(pdf_api, monkeypatch):
@@ -362,13 +371,17 @@ def test_upload_while_session_changes(pdf_api, monkeypatch, event):
             assert isinstance(result, HTTPException) and result.status_code == 401
 
     api.http.portal.call(exercise)
-    if event != "renew":
-        assert rows(api)[0]["status"] == "uploading"
+    if event in {"cancel", "cancel-write"}:
+        draft = rows(api)[0]
+        assert draft["status"] == "error" and not files(api)
+        assert draft["quota_document"] == draft["pdf_bytes_charge"] == 0
+    elif event in {"expiry", "revoke"}:
+        draft = rows(api)[0]
+        assert draft["status"] == "uploading" and draft["pdf_bytes_charge"] == len(PDF)
         assert all(p.suffix == ".pdf" for p in files(api))
-        if event == "cancel-write":
-            assert not files(api)
         api.http.portal.call(storage.recover_interrupted)
         assert not files(api) and rows(api)[0]["status"] == "error"
+        assert rows(api)[0]["pdf_bytes_charge"] == 0
 
 
 def test_routes_disabled_by_default(api):

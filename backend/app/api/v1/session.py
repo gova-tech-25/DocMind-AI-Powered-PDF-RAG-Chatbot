@@ -73,7 +73,9 @@ async def create_session(request: Request):
         require_csrf(request, get_settings(), credential)
         return active_response(request, session, credential)
     request.app.state.session_http_admission.creations.consume("session_creation_rate")
-    created = await service.create(max_records=get_settings().anonymous_session_max_records)
+    settings = get_settings()
+    created = await service.create(max_records=settings.anonymous_session_max_records,
+                                   max_active=settings.global_max_active_sessions)
     response = active_response(request, created.session, created.credential, status=201)
     issue_cookie(response, request, created.credential)
     return response

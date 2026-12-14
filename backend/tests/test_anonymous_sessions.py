@@ -406,5 +406,6 @@ def test_application_lifecycle_and_preserved_account_protection(tmp_path, monkey
             assert set(paths["/api/v1/session"]) == {"get", "post", "delete"}
             assert set(paths["/api/v1/session/activity"]) == {"post"}
             assert http.get("/api/v1/documents/").status_code == 404
-    assert "chroma_close" in calls
+    # Failing before Chroma initialization must not close a client this lifespan never acquired.
+    assert calls == ([] if failure == "sessions" else ["chroma_init", "chroma_close"])
     assert not app.state.anonymous_session_repository._open

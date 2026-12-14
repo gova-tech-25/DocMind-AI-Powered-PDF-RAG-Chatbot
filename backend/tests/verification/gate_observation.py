@@ -6,14 +6,13 @@ import json
 import re
 from contextlib import contextmanager
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from app.sessions import resources
+from app.sessions import pdf_storage
 from app.sessions.pdf_storage import SessionPDFStorage
 
 
 _probe = contextvars.ContextVar("gate_probe", default=None)
-_document_id = contextvars.ContextVar("gate_document_id", default=None)
 _records = {}
 _used_stripes = set()
 _candidate = 1
@@ -41,20 +40,9 @@ def _allocate():
 
 
 def install():
-    create = resources.DocumentRepository.create
-
-    async def create_fixture(self, owner, **properties):
-        token = _document_id.set(_allocate())
-        try:
-            return await create(self, owner, **properties)
-        finally:
-            _document_id.reset(token)
-
-    def fixture_uuid():
-        return _document_id.get() or uuid4()
-
-    resources.DocumentRepository.create = create_fixture
-    resources.uuid4 = fixture_uuid
+    # Storage now chooses the document ID before taking its upload stripe
+    # and reserving quota. Allocate test stripes at that same boundary.
+    pdf_storage.uuid4 = _allocate
     claim = SessionPDFStorage.claim_many
 
     @contextmanager

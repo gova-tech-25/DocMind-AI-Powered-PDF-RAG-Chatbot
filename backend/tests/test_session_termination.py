@@ -169,7 +169,7 @@ async def test_v1_migration_backfills_terminal_obligation_without_changing_sessi
     await repo.initialize()
     try:
         with sqlite3.connect(path) as db:
-            assert db.execute('PRAGMA user_version').fetchone()[0]==4
+            assert db.execute('PRAGMA user_version').fetchone()[0]==5
             assert db.execute('SELECT state,attempts FROM session_cleanup_jobs').fetchone()==('pending',0)
             assert len(db.execute('PRAGMA table_info(anonymous_sessions)').fetchall())==9
     finally:await repo.close()
@@ -236,24 +236,46 @@ async def test_terminal_registration_rejected(foundation,terminal):
     assert error.value.status_code==401 and f.ops.active_count==0
 
 
-@pytest.mark.parametrize('boundary',[1,2])
-async def test_registration_revocation_race_is_closed_before_protected_work(foundation,monkeypatch,boundary):
-    f=foundation;created,context=await owner(f)
-    entered,release=asyncio.Event(),asyncio.Event();calls=0
-    original=f.auth.revalidate
+@pytest.mark.parametrize("boundary", ["before_lookup", "after_snapshot"])
+async def test_registration_revocation_race_is_closed_before_protected_work(foundation, monkeypatch, boundary):
+    f = foundation
+    created, context = await owner(f)
+    entered, release = asyncio.Event(), asyncio.Event()
+    original = f.auth.revalidate
+
+    async def pause():
+        entered.set()
+        await release.wait()
+
     async def held(owner):
-        nonlocal calls
-        calls+=1
-        current=await original(owner)
-        if calls==boundary:entered.set();await release.wait()
+        if boundary == "before_lookup":
+            await pause()
+        current = await original(owner)
+        if boundary == "after_snapshot":
+            await pause()
         return current
-    monkeypatch.setattr(f.auth,'revalidate',held)
+
+    monkeypatch.setattr(f.auth, "revalidate", held)
+
     async def register():
-        with pytest.raises(HTTPException):
-            async with f.ops.register(context):pytest.fail('revocation race admitted work')
-    task=asyncio.create_task(register());await entered.wait()
-    await f.service.revoke(created.credential);release.set();await task
-    assert f.ops.active_count==0
+        with pytest.raises(HTTPException) as denied:
+            async with f.ops.register(context):
+                pytest.fail("Revocation race admitted work")
+        assert denied.value.status_code == 401
+
+    task = asyncio.create_task(register())
+    try:
+        await asyncio.wait_for(entered.wait(), 3)
+        assert f.ops.active_count == 1
+        await f.service.revoke(created.credential)
+        release.set()
+        await asyncio.wait_for(task, 3)
+    finally:
+        release.set()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert f.ops.active_count == 0
 
 
 @pytest.mark.parametrize('exit_mode',['success','failure','cancellation'])

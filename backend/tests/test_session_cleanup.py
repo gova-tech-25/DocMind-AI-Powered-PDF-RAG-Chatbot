@@ -199,6 +199,7 @@ def test_restart_recovers_stale_claim_and_partial_external_deletion(cleanup_api,
     service = main.AnonymousSessionService
     monkeypatch.setattr(main, "AnonymousSessionService", lambda *a, **kw: service(*a, clock=api.clock, **kw))
     api.clock.advance(30)
+    api.close()
     with TestClient(main.create_application(), base_url=ORIGIN) as fresh:
         assert state(api, identity) == ("retry", 1, "interrupted")
         api.clock.advance(5)
@@ -245,13 +246,20 @@ def test_disabled_resource_features_still_clean_existing_stores(cleanup_api, mon
     monkeypatch.setattr(main, "AnonymousSessionService", lambda *a, **kw: service(*a, clock=api.clock, **kw))
     for field in ("anonymous_pdf_enabled", "anonymous_index_enabled", "anonymous_conversations_enabled"):
         monkeypatch.setattr(main._settings, field, False)
+    api.close()
     with TestClient(main.create_application(), base_url=ORIGIN) as fresh:
         assert state(api, identity) == ("complete", 1, None)
         assert fresh.get("/openapi.json").status_code == 200
+        vectors = fresh.app.state.session_lifecycle.handlers[1]
+
+        def persisted_collections():
+            return vectors._storage(
+                lambda handle: [] if handle is None else [col.name for col in handle._client.list_collections()]
+            )
+
+        assert scope not in fresh.portal.call(vectors.pdfs._io, persisted_collections)
     assert not directory(api, identity).exists()
     assert owned_count(api, identity.owner_id) == [0, 0, 0, 0]
-    with pytest.raises(NotFoundError):
-        index._client.get_collection(scope)
 
 
 def test_unrelated_requests_and_storage_survive_blocked_cleanup(cleanup_api, monkeypatch, tmp_path):

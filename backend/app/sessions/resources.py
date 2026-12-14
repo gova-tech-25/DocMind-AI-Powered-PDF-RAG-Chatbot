@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from app.core.citations import SourceCitation
 from app.ownership import not_found
+from app.sessions.quotas import reserve_upload
 from app.sessions.repository import timestamp
 
 
@@ -49,11 +50,11 @@ class _Repository:
         self.sessions = sessions
         self.clock = clock
 
-    async def _run(self, owner, operation, *, commit_guard=None):
+    async def _run(self, owner, operation, *, commit_guard=None, growing=False):
         # A single snapshot and the same terminal/expiry checks for reads and writes.
-        if commit_guard is None:
-            return await self.sessions.fenced_write(owner, self.clock, operation)
-        return await self.sessions.fenced_write(owner, self.clock, operation, commit_guard=commit_guard)
+        return await self.sessions.fenced_write(
+            owner, self.clock, operation, commit_guard=commit_guard, growing=growing,
+        )
 
 
 class _Records(_Repository):
@@ -81,22 +82,24 @@ class DocumentRepository(_Records):
         "deleting": set(),
     }
 
-    async def create(self, owner, *, filename, file_size):
+    async def create(self, owner, *, filename, file_size, identifier=None, settings=None, upload_size=None):
         _text(filename, 255)
         if any(character in filename for character in "/\\") or filename in {".", ".."}:
             raise ValueError("Use a display filename")
         if type(file_size) is not int or not 0 <= file_size < 2**63:
             raise ValueError("Invalid file size")
-        identifier = "doc_" + uuid4().hex
+        identifier = _id(identifier) if identifier is not None else "doc_" + uuid4().hex
 
         def insert(db, key):
             now = timestamp(self.clock)
+            charged, reason = ((file_size, None) if settings is None else
+                               reserve_upload(db, key, settings, upload_size, minimum=5))
             db.execute("""INSERT INTO temporary_documents
-                       (id,owner_id,filename,storage_ref,file_size,status,created_at,updated_at)
-                       VALUES (?,?,?,?,?,'uploading',?,?)""",
-                       (identifier, key, filename, identifier, file_size, now, now))
-            return _row(db, self._table, key, identifier)
-        return await self._run(owner, insert)
+                       (id,owner_id,filename,storage_ref,file_size,status,created_at,updated_at,pdf_bytes_charge)
+                       VALUES (?,?,?,?,?,'uploading',?,?,?)""",
+                       (identifier, key, filename, identifier, file_size, now, now, charged))
+            return {**_row(db, self._table, key, identifier), "upload_quota_reason": reason}
+        return await self._run(owner, insert, growing=True)
 
     async def transition(self, owner, identifier, status, *, page_count=0,
                          chunk_count=0, failure=None, index_version=None):
@@ -159,7 +162,7 @@ class ConversationRepository(_Records):
             db.execute("INSERT INTO temporary_conversations VALUES (?,?,?,?,?,?,?)",
                        (identifier, key, title, provider, system_prompt, now, now))
             return _row(db, self._table, key, identifier)
-        return await self._run(owner, insert)
+        return await self._run(owner, insert, growing=True)
 
     async def rename(self, owner, identifier, title):
         _id(identifier)
@@ -168,7 +171,7 @@ class ConversationRepository(_Records):
             db.execute("""UPDATE temporary_conversations SET title=?,updated_at=MAX(updated_at,?)
                           WHERE owner_id=? AND id=?""", (title, timestamp(self.clock), key, identifier))
             return _row(db, self._table, key, identifier)
-        return await self._run(owner, update)
+        return await self._run(owner, update, growing=True)
 
     async def delete(self, owner, identifier):
         _id(identifier)
@@ -246,7 +249,7 @@ class MessageRepository(_Repository):
             db.execute("""UPDATE temporary_conversations SET updated_at=MAX(updated_at,?)
                           WHERE owner_id=? AND id=?""", (now, key, conversation))
             return self._decode(self._turn_rows(db, key, conversation, request_id))
-        return await self._run(owner, insert, commit_guard=commit_guard)
+        return await self._run(owner, insert, commit_guard=commit_guard, growing=True)
 
     @staticmethod
     def _decode(rows):
@@ -318,7 +321,7 @@ class SelectionRepository(_Repository):
             db.execute("""UPDATE temporary_conversations SET updated_at=MAX(updated_at,?)
                           WHERE owner_id=? AND id=?""", (timestamp(self.clock), key, conversation))
             return identifiers
-        return await self._run(owner, update)
+        return await self._run(owner, update, growing=bool(identifiers))
 
     async def get(self, owner, conversation, *, for_retrieval=False):
         _id(conversation)

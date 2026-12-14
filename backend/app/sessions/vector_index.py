@@ -1,5 +1,6 @@
 """Owner-bound local dense indexes. SQLite READY is fenced after verification."""
 
+import asyncio
 import hashlib
 import json
 import math
@@ -11,13 +12,17 @@ import chromadb
 from chromadb.config import Settings as ChromaSettings
 from chromadb.errors import NotFoundError
 from fastapi import HTTPException
-from anyio import Lock as AsyncLock, WouldBlock
+from langchain_core.documents import Document
+from anyio import CancelScope
 
 from app.core.admission import rejection
 from app.core.exceptions import DocumentFailure
+from app.core.resource_admission import ResourceAdmission
 from app.ownership import OwnerType, ResourceKind, namespace, not_found, require_identity
-from app.services.rag_service import read_pdf_stream, split_documents
-from app.sessions.repository import timestamp
+from app.services.pdf_parser import PDFParser
+from app.services.rag_service import get_splitter, pdf_documents
+from app.sessions.quotas import QuotaExceeded, index_budget, quota_error
+from app.sessions.repository import SessionStoreUnavailable, timestamp
 from app.sessions.resources import SelectionRepository
 
 
@@ -55,7 +60,7 @@ def _check_embeddings(vectors, count):
 
 
 class SessionVectorIndex:
-    def __init__(self, pdfs, settings, *, cleanup_only=False):
+    def __init__(self, pdfs, settings, *, cleanup_only=False, admission=None):
         from pathlib import Path
 
         self.pdfs = pdfs
@@ -66,7 +71,9 @@ class SessionVectorIndex:
                 or any(a.is_relative_to(b) or b.is_relative_to(a)
                        for a, b in ((self.root, account), (self.root, pdfs.root)))):
             raise RuntimeError("Anonymous indexing requires isolated local storage and the approved model")
-        self._slot = AsyncLock()  # One indexing worker per application process.
+        self._parser = PDFParser(settings)
+        self._max_chunks = settings.pdf_index_max_chunks
+        self.admission = admission if admission is not None else ResourceAdmission(settings)
         self._model_lock = Lock()
         self._client = None
         self._model = None
@@ -155,21 +162,36 @@ class SessionVectorIndex:
         if collection.get(where=where, limit=1, include=[])["ids"]:
             raise IndexUnavailable()
 
-    def _extract(self, row):
-        with self.pdfs.open_final(row) as file:
-            pages, total = read_pdf_stream(file, row["id"])
+    async def _extract(self, row, operation, disconnect):
+        budget = row["budget"]
+        try:
+            pages, total = await self._parser.extract_async(
+                lambda: self.pdfs.open_final(row), operation.cancelled, disconnect,
+                text_limit=budget.characters,
+            )
+        except DocumentFailure as exc:
+            if exc.code == "pdf_total_text_limit" and budget.characters < self._parser.max_total_characters:
+                raise QuotaExceeded("text") from None
+            raise
         if not total:
             raise DocumentFailure("empty_pdf")
         if not pages:
             raise DocumentFailure("no_extractable_text")
-        return pages, total
+        return pdf_documents(pages, row["id"]), total
 
-    @staticmethod
-    def _chunks(pages):
-        if sum(len(page.page_content) for page in pages) > 4_000_000:
-            raise IndexUnavailable()
-        chunks = split_documents(pages)
-        if not 1 <= len(chunks) <= MAX_CHUNKS or any(not c.page_content.strip() for c in chunks):
+    def _chunks(self, pages, budget):
+        splitter = get_splitter()
+        chunks = []
+        for page in pages:
+            # The parser has already bounded this page. Use the same splitter
+            # and cap accumulated chunks before creating another Document.
+            for text in splitter.split_text(page.page_content):
+                if len(chunks) == budget.units:
+                    if budget.units < self._max_chunks:
+                        raise quota_error(budget.unit_limit)
+                    raise DocumentFailure("pdf_chunk_limit")
+                chunks.append(Document(page_content=text, metadata=page.metadata))
+        if not chunks or any(not chunk.page_content.strip() for chunk in chunks):
             raise IndexUnavailable()
         return chunks
 
@@ -201,79 +223,137 @@ class SessionVectorIndex:
                     if meta["page"] != expected.metadata["page"] or text != expected.page_content:
                         raise IndexUnavailable()
 
-    @staticmethod
-    async def _state(operation, identifier, *, start=False, ready=None, failure=None, clock):
+    async def _state(self, operation, identifier, *, start=False, ready=None, failure=None, clock):
         def mutate(db, owner_id):
             now = timestamp(clock)
             if start:
-                row = db.execute("""UPDATE temporary_documents SET status='processing',
-                    index_version=?, page_count=0, chunk_count=0, failure=NULL, updated_at=MAX(updated_at+1,?)
+                previous = db.execute("""SELECT index_units_charge FROM temporary_documents
                     WHERE owner_id=? AND id=? AND status IN ('processing','ready','error')
-                    AND file_size>0 RETURNING *""", (FINGERPRINT, now, owner_id, identifier)).fetchone()
-            else:
-                status = "ready" if ready else "error"
-                pages, chunks = ready or (0, 0)
-                row = db.execute("""UPDATE temporary_documents SET status=?,page_count=?,chunk_count=?,
-                    failure=?,updated_at=MAX(updated_at+1,?)
-                    WHERE owner_id=? AND id=? AND status='processing' AND index_version=? RETURNING *""",
-                    (status, pages, chunks, failure, now, owner_id, identifier, FINGERPRINT)).fetchone()
+                    AND quota_document=1 AND file_size>0 AND pdf_bytes_charge=file_size""",
+                    (owner_id, identifier)).fetchone()
+                if previous is None:
+                    raise not_found()
+                budget = index_budget(db, owner_id, identifier, self.pdfs.settings,
+                                      max_characters=self._parser.max_total_characters,
+                                      max_chunks=self._max_chunks)
+                row = db.execute("""UPDATE temporary_documents SET status='processing',
+                    index_version=?, page_count=0, chunk_count=0, failure=NULL,
+                    text_charge=MAX(text_charge,?), index_units_charge=MAX(index_units_charge,?),
+                    updated_at=MAX(updated_at+1,?)
+                    WHERE owner_id=? AND id=? RETURNING *""",
+                    (FINGERPRINT, budget.characters, budget.units, now, owner_id, identifier)).fetchone()
+                return {**row, "budget": budget, "prior_vectors": previous["index_units_charge"] > 0}
+
+            status = "ready" if ready else "error"
+            pages, chunks = ready or (0, 0)
+            row = db.execute("""UPDATE temporary_documents SET status=?,page_count=?,chunk_count=?,
+                failure=?,updated_at=MAX(updated_at+1,?)
+                WHERE owner_id=? AND id=? AND status='processing' AND index_version=? RETURNING *""",
+                (status, pages, chunks, failure, now, owner_id, identifier, FINGERPRINT)).fetchone()
             if row is None:
                 raise not_found()
             return dict(row)
         return await operation.sqlite_write(mutate)
 
-    async def index_document(self, operation, identifier):
+    @staticmethod
+    async def _resize_charge(operation, identifier, *, status, characters=0, units=0):
+        def resize(db, owner_id):
+            updated = db.execute("""UPDATE temporary_documents SET text_charge=?,index_units_charge=?
+                WHERE owner_id=? AND id=? AND status=? AND index_version=?
+                AND text_charge>=? AND index_units_charge>=?""",
+                (characters, units, owner_id, identifier, status, FINGERPRINT, characters, units))
+            if updated.rowcount != 1:
+                raise not_found()
+        await operation.sqlite_write(resize)
+
+    async def _abort_index(self, operation, identifier, failure, *, vectors):
+        try:
+            await self._state(operation, identifier, failure=failure, clock=self.clock)
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                return  # A final commit may have succeeded before its await failed.
+            raise
+        if vectors:
+            await self.delete_vectors(operation, {"id": identifier})
+        await self._resize_charge(operation, identifier, status="error")
+
+    async def index_document(self, operation, identifier, *, disconnect=None):
         await self.pdfs.documents.get(await operation.checkpoint(), identifier)
         with self.pdfs.claim(identifier):
-            try:
-                self._slot.acquire_nowait()
-            except WouldBlock:
-                raise rejection(503, "index_capacity", "Indexing is busy.", retry=True) from None
-            try:
-                return await self._index_locked(operation, identifier)
-            finally:
-                self._slot.release()
+            async with self.admission.index.claim(operation.owner.owner_id, operation.cancelled):
+                await operation.checkpoint()
+                # Project peak Chroma overhead before changing a prior READY row.
+                projected_bytes = 4 * 1024**2 + self._max_chunks * 16 * 1024
+                with self.admission.disk.reserve(self.root, projected_bytes):
+                    return await self._index_locked(operation, identifier, disconnect)
 
-    async def _index_locked(self, operation, identifier):
-        row = await self._state(operation, identifier, start=True, clock=self.clock)
+    async def _index_locked(self, operation, identifier, disconnect):
         failure = "parse"
+        reservation_started = False
+        row = None
+        vectors_may_exist = True
         try:
+            async with self.admission.parser.claim(operation.owner.owner_id, operation.cancelled):
+                await operation.checkpoint()
+                reservation_started = True
+                row = await self._state(operation, identifier, start=True, clock=self.clock)
+                vectors_may_exist = row["prior_vectors"]
+                await operation.checkpoint()
+                pages, page_count = await self._extract(row, operation, disconnect)
             await operation.checkpoint()
-            pages, page_count = await self.pdfs._io(self._extract, row)
-            await operation.checkpoint()
-            chunks = await self.pdfs._io(self._chunks, pages)
+            chunks = await self.pdfs._io(self._chunks, pages, row["budget"])
             failure = "index"
             scope = self._scope(await operation.checkpoint())
             collection = await self.pdfs._io(self._collection, scope, create=True)
             await operation.checkpoint()
             await self.pdfs._io(self._remove, collection, scope, identifier)
+            vectors_may_exist = False
+            characters = sum(len(page.page_content) for page in pages)
+            await self._resize_charge(operation, identifier, status="processing", characters=characters, units=len(chunks))
             ids = _identifiers(identifier, len(chunks))
             for start in range(0, len(chunks), BATCH):
                 await operation.checkpoint()
                 batch = chunks[start:start+BATCH]
                 texts = [chunk.page_content for chunk in batch]
-                vectors = await self.pdfs._io(self._embed, texts)
+                async with self.admission.embedding.claim(operation.owner.owner_id, operation.cancelled):
+                    await operation.checkpoint()
+                    vectors = await self.pdfs._io(self._embed, texts)
                 _check_embeddings(vectors, len(batch))
                 await operation.checkpoint()
                 metadata = [{"document_id": identifier, "owner_namespace": scope,
                              "index_version": FINGERPRINT, "page": chunk.metadata["page"], "chunk": start + i}
                             for i, chunk in enumerate(batch)]
+                vectors_may_exist = True  # Even a failed upsert may have written a subset.
                 await self.pdfs._io(collection.upsert, ids=ids[start:start+len(batch)],
                                     embeddings=vectors, documents=texts, metadatas=metadata)
             await operation.checkpoint()
             await self.pdfs._io(self._verify, collection, scope, identifier, len(chunks), page_count, chunks)
-        except HTTPException:
+            return await self._state(operation, identifier, ready=(page_count, len(chunks)), clock=self.clock)
+        except asyncio.CancelledError:
+            if reservation_started:
+                await self._cancel_index(operation, identifier, failure, vectors=vectors_may_exist)
             raise
         except Exception as exc:
-            await self._state(operation, identifier, failure=failure, clock=self.clock)
+            if row is not None:
+                await self._abort_index(operation, identifier, failure, vectors=vectors_may_exist)
+            if isinstance(exc, HTTPException):
+                raise
             if isinstance(exc, DocumentFailure):
                 raise rejection(exc.status_code, exc.code, exc.message) from None
             raise rejection(503, "index_failed", "Document indexing did not complete.") from None
-        return await self._state(operation, identifier, ready=(page_count, len(chunks)), clock=self.clock)
+
+    async def _cancel_index(self, operation, identifier, failure, *, vectors):
+        with CancelScope(shield=True):
+            try:
+                await self._abort_index(operation, identifier, failure, vectors=vectors)
+            except (HTTPException, SessionStoreUnavailable):
+                # Terminal or unverified storage remains charged for cleanup.
+                pass
 
     async def delete_vectors(self, operation, row):
         scope = self._scope(await operation.checkpoint())
         try:
+            await self.pdfs._io(self._validate_root)
             collection = await self.pdfs._io(self._collection, scope)
             if collection is not None:
                 await operation.checkpoint()

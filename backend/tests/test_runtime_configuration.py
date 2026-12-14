@@ -132,5 +132,5 @@ async def test_startup_failure_releases_partially_initialized_vector_store(monke
         async with main.lifespan(app):
             pytest.fail("A partially initialized vector store must prevent startup")
 
-    assert events == ["vector-init", "vector-close", "chroma-close"]
+    assert events == ["vector-init", "vector-close"]
     assert not app.state.anonymous_session_repository._open

@@ -33,13 +33,13 @@ async def overlap(monkeypatch, first_repo, first, second_repo, second):
     first_transaction = first_repo._transaction
     second_connect = second_repo._connect
 
-    async def held(operation):
+    async def held(operation, **options):
         def wrapped(db):
             result = operation(db)
             holding.set()
             assert release.wait(5), "test failed to release the first SQLite writer"
             return result
-        return await first_transaction(wrapped)
+        return await first_transaction(wrapped, **options)
 
     def observed_connect():
         connection = second_connect()
@@ -176,13 +176,13 @@ async def test_expiry_rolls_back_real_turn_and_conversation_update(store, monkey
 
     if during:
         fence = repo.fenced_write
-        async def advance_after_sql(verified, read_clock, mutation):
+        async def advance_after_sql(verified, read_clock, mutation, **options):
             def wrapped(db, key):
                 result = mutation(db, key)
                 assert len(result) == 2
                 clock.advance(1)
                 return result
-            return await fence(verified, read_clock, wrapped)
+            return await fence(verified, read_clock, wrapped, **options)
         with monkeypatch.context() as patch:
             patch.setattr(repo, "fenced_write", advance_after_sql)
             with pytest.raises(HTTPException) as error:

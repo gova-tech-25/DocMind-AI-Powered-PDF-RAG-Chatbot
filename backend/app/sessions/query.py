@@ -45,9 +45,9 @@ def _eligible(snapshot):
 
 
 class SessionQueries:
-    def __init__(self, *, concurrency, generation_timeout):
+    def __init__(self, *, admission, generation_timeout):
         self._active = set()
-        self.concurrency = concurrency
+        self.admission = admission
         self.generation_timeout = generation_timeout
 
     @contextmanager
@@ -55,8 +55,6 @@ class SessionQueries:
         key = (owner.owner_id, conversation, request_id)
         if key in self._active:
             raise error(409, "query_in_flight", "This request is already running.")
-        if len(self._active) >= self.concurrency:
-            raise error(503, "query_capacity", "Anonymous queries are busy.", retry=1)
         self._active.add(key)
         try:
             yield
@@ -118,7 +116,9 @@ class SessionQueries:
             return saved, True
         _eligible(snapshot)
         history = await messages.recent_questions(owner, conversation) if mode == "generation" else []
-        vector = await sessions.session_index.embed_question(question)
+        async with self.admission.embedding.claim(owner.owner_id, operation.cancelled):
+            await operation.checkpoint()
+            vector = await sessions.session_index.embed_question(question)
         owner = await operation.checkpoint()
         if await selections.snapshot(owner, conversation) != snapshot:
             raise error(409, "selection_changed", "The selected documents changed during this request.")
@@ -181,26 +181,28 @@ class SessionQueries:
         try:
             with self.claim(owner, conversation, request_id):
                 async with app.state.session_operations.register(owner) as operation:
-                    yield event("start")
-                    selections = app.state.session_selections
-                    snapshot = await selections.snapshot(await operation.checkpoint(), conversation)
-                    saved, replayed = await self._execute(
-                        app, operation, conversation, request_id, question, mode, cancelled, snapshot)
+                    async with self.admission.query.claim(owner.owner_id, operation.cancelled):
+                        await operation.checkpoint()
+                        yield event("start")
+                        selections = app.state.session_selections
+                        snapshot = await selections.snapshot(await operation.checkpoint(), conversation)
+                        saved, replayed = await self._execute(
+                            app, operation, conversation, request_id, question, mode, cancelled, snapshot)
 
-                    async def authorize_delivery():
-                        if cancelled.is_set():
-                            raise QueryCancelled()
-                        if await selections.snapshot(await operation.checkpoint(), conversation) != snapshot:
-                            raise error(409, "selection_changed", "The selected documents changed during this request.")
-                        if cancelled.is_set():
-                            raise QueryCancelled()
+                        async def authorize_delivery():
+                            if cancelled.is_set():
+                                raise QueryCancelled()
+                            if await selections.snapshot(await operation.checkpoint(), conversation) != snapshot:
+                                raise error(409, "selection_changed", "The selected documents changed during this request.")
+                            if cancelled.is_set():
+                                raise QueryCancelled()
 
-                    await authorize_delivery()
-                    yield event("response", replayed=replayed, result=saved[-1]["query_state"]["result"])
-                    await authorize_delivery()
-                    yield event("complete", replayed=replayed, turn=[
-                        {key: row[key] for key in ("id", "role", "content", "created_at")} for row in saved
-                    ])
+                        await authorize_delivery()
+                        yield event("response", replayed=replayed, result=saved[-1]["query_state"]["result"])
+                        await authorize_delivery()
+                        yield event("complete", replayed=replayed, turn=[
+                            {key: row[key] for key in ("id", "role", "content", "created_at")} for row in saved
+                        ])
         except QueryCancelled:
             yield event("cancelled")
         except ResourceConflict:
@@ -216,7 +218,11 @@ class SessionQueries:
         except HTTPException as exc:
             detail = exc.detail
             if isinstance(detail, dict) and "code" in detail and "message" in detail:
-                yield failure(detail["code"], detail["message"])
+                retry_after = (exc.headers or {}).get("Retry-After")
+                frame = failure(detail["code"], detail["message"])
+                if retry_after:
+                    frame["retry_after_seconds"] = int(retry_after)
+                yield frame
             else:
                 yield failure("query_unavailable", "The query could not be completed.")
         except SessionStoreUnavailable:

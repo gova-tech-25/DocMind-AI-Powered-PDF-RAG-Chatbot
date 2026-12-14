@@ -1,6 +1,7 @@
 """Cookie API security with isolated SQLite and deterministic session clocks."""
 
 import asyncio
+from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 import logging
 import secrets
@@ -43,10 +44,11 @@ def api(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "warm_prompt_templates", lambda: None)
     app = main.create_application()
     clock = Clock()
-    with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 12345)) as http:
+    with ExitStack() as lifetime:
+        http = lifetime.enter_context(TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 12345)))
         app.state.anonymous_sessions.clock = clock
         yield SimpleNamespace(http=http, app=app, settings=settings, clock=clock,
-                              repo=app.state.anonymous_session_repository)
+                              repo=app.state.anonymous_session_repository, close=lifetime.close)
 
 
 def create(api):

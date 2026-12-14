@@ -2,18 +2,21 @@
 
 import hashlib
 import os
-from contextlib import contextmanager, closing
+from contextlib import ExitStack, contextmanager, closing
 from pathlib import Path
 import re
 import stat
 import sys
+from uuid import uuid4
 
 from anyio import CancelScope, Lock, WouldBlock
+from fastapi import HTTPException
 
 from app.core.admission import rejection
 from app.core.exceptions import DocumentFailure
 from app.core.filenames import safe_filename
 from app.ownership import not_found
+from app.sessions.quotas import quota_error
 from app.sessions.repository import SessionStoreUnavailable, timestamp
 from app.sessions.resources import DocumentRepository
 
@@ -189,12 +192,35 @@ class SessionPDFStorage:
             file.seek(offset)
             return file.read(count)
 
+    @staticmethod
+    def _owned_entry(directory, name, identifier, suffix):
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            return False
+        if info.st_nlink == 1:
+            return True
+        if info.st_nlink != 2:
+            return False
+        # Interrupted publication can retain exactly these two names.
+        other = identifier + (".part" if suffix == "pdf" else ".pdf")
+        try:
+            sibling = os.stat(other, dir_fd=directory, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        return (sibling.st_dev, sibling.st_ino) == (info.st_dev, info.st_ino)
+
     def _remove(self, row, suffixes=(".part", ".pdf")):
         ref = self._reference(row)
         with self._root_fd():
             # A missing owner directory is absence only when the root is available.
             try:
                 with self._owner_fd(row["owner_id"]) as directory:
+                    for suffix in suffixes:
+                        try:
+                            if not self._owned_entry(directory, ref + suffix, ref, suffix[1:]):
+                                raise OSError("Ambiguous private PDF entry")
+                        except FileNotFoundError:
+                            pass
                     for suffix in suffixes:
                         try:
                             os.unlink(ref + suffix, dir_fd=directory)
@@ -240,20 +266,7 @@ class SessionPDFStorage:
                         match = OWNER_FILE.fullmatch(entry)
                         if not match:
                             continue
-                        info = os.stat(entry, dir_fd=fd, follow_symlinks=False)
-                        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
-                            continue
-                        if info.st_nlink == 2:
-                            # Interrupted publication can leave our two names
-                            # for the same inode. No other hard link is accepted.
-                            other = match[1] + (".part" if match[2] == "pdf" else ".pdf")
-                            try:
-                                sibling = os.stat(other, dir_fd=fd, follow_symlinks=False)
-                            except FileNotFoundError:
-                                continue
-                            if (sibling.st_dev, sibling.st_ino) != (info.st_dev, info.st_ino):
-                                continue
-                        elif info.st_nlink != 1:
+                        if not self._owned_entry(fd, entry, *match.groups()):
                             continue
                         os.unlink(entry, dir_fd=fd)
                     os.fsync(fd)
@@ -314,36 +327,39 @@ class SessionPDFStorage:
         if head != b"%PDF-":
             raise rejection(400, "invalid_pdf", "Expected a nonempty PDF with a PDF signature.")
         owner = await operation.checkpoint()
-        row = await self.documents.create(owner, filename=name, file_size=0)
-        with self.claim(row["id"]):
-            created = False
-            published = False
+        identifier = "doc_" + uuid4().hex
+        with self.claim(identifier), ExitStack() as reservations:
             complete = False
-
-            def start_copy():
-                nonlocal created
-                self._chunk(row, ".part", head, start=True)
-                created = True  # Capture success even if the awaiting task was cancelled.
-
+            copy_started = False
             try:
+                row = await self.documents.create(
+                    owner, filename=name, file_size=0, identifier=identifier,
+                    settings=self.settings, upload_size=upload.size,
+                )
+                reserved = row["pdf_bytes_charge"]
+                if self.repository.disk is not None:
+                    reservations.enter_context(self.repository.disk.reserve(self.root, reserved))
                 await operation.checkpoint()
-                await self._io(start_copy)
+                copy_started = True
+                await self._io(self._chunk, row, ".part", head, start=True)
                 size = len(head)
-                while chunk := await upload.read(min(CHUNK, limit - size + 1)):
+                while chunk := await upload.read(min(CHUNK, limit - size + 1, reserved - size + 1)):
                     size += len(chunk)
                     if size > limit:
                         raise rejection(413, "file_too_large", "The PDF exceeds the file size limit.")
+                    if size > reserved:
+                        raise quota_error(row["upload_quota_reason"])
                     await operation.checkpoint()
                     await self._io(self._chunk, row, ".part", chunk)
                 await operation.checkpoint()
                 await self._io(self._publish, row)
-                published = True
 
                 def store(db, key):
                     updated = db.execute("""UPDATE temporary_documents
-                        SET status='processing',file_size=?,updated_at=MAX(updated_at,?)
-                        WHERE owner_id=? AND id=? AND status='uploading' RETURNING *""",
-                        (size, timestamp(self.clock), key, row["id"])).fetchone()
+                        SET status='processing',file_size=?,pdf_bytes_charge=?,updated_at=MAX(updated_at,?)
+                        WHERE owner_id=? AND id=? AND status='uploading' AND pdf_bytes_charge>=?
+                        RETURNING *""",
+                        (size, size, timestamp(self.clock), key, identifier, size)).fetchone()
                     if updated is None:
                         raise not_found()
                     return dict(updated)
@@ -355,14 +371,30 @@ class SessionPDFStorage:
                 raise rejection(503, "pdf_storage_unavailable", "PDF storage is temporarily unavailable.") from None
             finally:
                 if not complete:
-                    with CancelScope(shield=True):
-                        # If publication or SQLite commit outcome is uncertain, the
-                        # durable uploading row or stored row is the recovery record.
-                        try:
-                            if created and not published:
-                                await self._io(self._remove, row, (".part",))
-                        except OSError:
-                            pass
+                    await self._abort_upload(owner, identifier, copy_started=copy_started)
+
+    def _acknowledge_failed_upload(self, db, owner_id, identifier):
+        db.execute("""UPDATE temporary_documents
+            SET status='error',failure='upload',quota_document=0,pdf_bytes_charge=0,updated_at=MAX(updated_at+1,?)
+            WHERE owner_id=? AND id=? AND status='uploading'""",
+            (timestamp(self.clock), owner_id, identifier))
+
+    async def _abort_upload(self, owner, identifier, *, copy_started):
+        with CancelScope(shield=True):
+            try:
+                # The failed await may have committed either the reservation or
+                # publication. Only remove a confirmed draft, never a stored PDF.
+                row = await self.documents.get(owner, identifier)
+                if row["status"] != "uploading":
+                    return
+                if copy_started:
+                    await self._io(self._remove, row)
+                await self.repository.fenced_write(
+                    owner, self.clock, lambda db, key: self._acknowledge_failed_upload(db, key, identifier),
+                )
+            except (HTTPException, OSError, SessionStoreUnavailable):
+                # Unverified storage or a terminal owner goes through recovery.
+                pass
 
     async def recover_interrupted(self):
         """At startup, discard incomplete uploads in one bounded batch."""
@@ -375,10 +407,9 @@ class SessionPDFStorage:
                 await self._io(self._remove, row)
             except OSError:
                 continue
-            await self.repository._transaction(lambda db: db.execute("""UPDATE temporary_documents
-                SET status='error',failure='upload',updated_at=MAX(updated_at,?)
-                WHERE owner_id=? AND id=? AND status='uploading'""",
-                (timestamp(self.clock), row["owner_id"], row["id"])))
+            await self.repository._transaction(
+                lambda db: self._acknowledge_failed_upload(db, row["owner_id"], row["id"])
+            )
 
     async def delete(self, operation, identifier, *, vector_cleanup=None):
         await self.documents.get(await operation.checkpoint(), identifier)
@@ -389,11 +420,16 @@ class SessionPDFStorage:
                 await self._io(self._remove, row)
             except OSError:
                 raise rejection(503, "pdf_cleanup_pending", "PDF cleanup remains pending.") from None
+            await operation.sqlite_write(lambda db, key: db.execute("""UPDATE temporary_documents
+                SET pdf_bytes_charge=0 WHERE owner_id=? AND id=? AND status='deleting'""", (key, identifier)))
             if row["index_version"] is not None:
                 if vector_cleanup is None:
                     raise rejection(503, "vector_cleanup_pending", "Vector cleanup remains pending.")
                 await vector_cleanup(operation, row)
-            # Keep the deleting tombstone for idempotent retries and future vector cleanup.
+            # Keep the tombstone for idempotency, without charging verified absent resources.
+            await operation.sqlite_write(lambda db, key: db.execute("""UPDATE temporary_documents
+                SET quota_document=0,text_charge=0,index_units_charge=0
+                WHERE owner_id=? AND id=? AND status='deleting'""", (key, identifier)))
 
     async def chunk(self, operation, row, offset):
         await operation.checkpoint()

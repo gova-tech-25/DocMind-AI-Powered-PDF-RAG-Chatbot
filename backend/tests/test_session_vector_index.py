@@ -209,10 +209,11 @@ def test_failed_index_can_retry_without_duplicates(fake_index, monkeypatch, faul
         result = index_post(api, session, identifier)
         assert result.status_code == 503, result.text
     stuck = docrow(api, identifier)
-    assert stuck["status"] == ("processing" if fault == "metadata" else "error")
+    assert stuck["status"] == "error"
     assert stuck["chunk_count"] == 0 and stuck["index_version"] == FINGERPRINT
-    if fault in {"partial","metadata"}:
-        assert collection(api,index,token).count() == (1 if fault == "partial" else 2)
+    assert stuck["text_charge"] == stuck["index_units_charge"] == 0
+    if fault in {"partial", "metadata"}:
+        assert collection(api,index,token).count() == 0
     assert index_post(api, session, identifier).json()["status"] == "ready"
     col = collection(api, index, token)
     assert set(col.get(include=[])["ids"]) == set(_identifiers(identifier, 2))
@@ -318,10 +319,10 @@ def test_registered_index_fences_terminal_or_concurrent_operations(fake_index, m
     service = api.app.state.anonymous_sessions
     if event == "expiry":
         original = index._extract
-        def extract(row):
-            result = original(row)
+        async def extract(row, operation, disconnect):
+            result = await original(row, operation, disconnect)
             held.set()
-            assert release.wait(5)
+            assert await asyncio.to_thread(release.wait, 5)
             return result
         monkeypatch.setattr(index,"_extract",extract)
     elif event == "insert-revoke":
@@ -431,14 +432,24 @@ def test_interrupted_index_survives_chroma_reopen_then_retries(fake_index, monke
         if kwargs.get("ready"):
             raise SessionStoreUnavailable()
         return await real_state(*args, **kwargs)
+    remove = index._remove
+
+    def unavailable_cleanup(col, scope, document_id):
+        if col.get(where={"document_id": document_id}, include=[])["ids"]:
+            raise OSError("synthetic vector cleanup outage")
+        remove(col, scope, document_id)
+
     with monkeypatch.context() as patch:
-        patch.setattr(index,"_state",lost_commit)
-        assert index_post(api,session,identifier).status_code == 503
+        patch.setattr(index, "_state", lost_commit)
+        patch.setattr(index, "_remove", unavailable_cleanup)
+        failed = index_post(api, session, identifier)
+        assert failed.status_code == 503 and failed.json()["detail"]["code"] == "vector_cleanup_pending"
     api.http.portal.call(index.close)
     async def reopen():
         await index.pdfs._io(index.initialize)
     api.http.portal.call(reopen)
-    assert docrow(api,identifier)["status"] == "processing"
+    interrupted = docrow(api, identifier)
+    assert interrupted["status"] == "error" and interrupted["index_units_charge"] == 1
     assert collection(api,index,token).get(include=[])["ids"] == _identifiers(identifier,1)
     assert index_post(api,session,identifier).json()["status"] == "ready"
     assert collection(api,index,token).count() == 1

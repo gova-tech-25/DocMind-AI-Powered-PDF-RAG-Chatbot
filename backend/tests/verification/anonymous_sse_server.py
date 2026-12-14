@@ -10,10 +10,11 @@ from langchain_core.messages import AIMessage
 import uvicorn
 from app.main import app
 from app.services import llm_service, rag_service
+from app.sessions.vector_index import DIMENSIONS
 from gate_observation import ObserveASGI, install, outcome, seed_stripes
 
 if os.getenv("DOCMIND_TEST_EMBEDDINGS") == "deterministic":
-    rag_service._embeddings_instance = DeterministicFakeEmbedding(size=16)
+    rag_service._embeddings_instance = DeterministicFakeEmbedding(size=DIMENSIONS)
 
 class Provider:
     async def ainvoke(self, prompt):

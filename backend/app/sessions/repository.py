@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
@@ -26,6 +26,9 @@ class SessionCollision(RuntimeError):
 class SessionCapacityReached(RuntimeError):
     def __init__(self):
         super().__init__("Anonymous session storage capacity reached.")
+
+
+SQLITE_GROWTH_BYTES = 2 * 1024**2
 
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -82,11 +85,12 @@ class SessionRepository:
     A cancelled caller must regard an in-flight mutation's outcome as uncertain.
     """
 
-    def __init__(self, path: Path, *, busy_timeout_ms: int = 250):
+    def __init__(self, path: Path, *, busy_timeout_ms: int = 250, disk=None):
         self.path = Path(path)
         if not self.path.is_absolute() or not 1 <= busy_timeout_ms <= 5000:
             raise ValueError("Use an absolute session database path and bounded busy timeout.")
         self.busy_timeout_ms = busy_timeout_ms
+        self.disk = disk
         self._gate = asyncio.Lock()
         self._open = False
         self._anchor: sqlite3.Connection | None = None
@@ -103,19 +107,20 @@ class SessionRepository:
 
     async def _thread(self, operation):
         task = asyncio.create_task(asyncio.to_thread(operation))
-        cancelled = False
+        cancelled = None
         while not task.done():
             try:
                 await asyncio.shield(task)
-            except asyncio.CancelledError:
-                cancelled = True
+            except asyncio.CancelledError as exc:
+                if cancelled is None:
+                    cancelled = exc
             except Exception:
                 break
-        if cancelled:
+        if cancelled is not None:
             # Retrieve an exception without exposing sensitive SQLite diagnostics.
             if not task.cancelled():
                 task.exception()
-            raise asyncio.CancelledError
+            raise cancelled
         return task.result()
 
     def _connect(self):
@@ -180,11 +185,18 @@ class SessionRepository:
                                 db.execute("""ALTER TABLE temporary_messages ADD COLUMN query_state TEXT
                                     CHECK(query_state IS NULL OR (role='assistant' AND length(query_state)<=65536))""")
                                 db.execute("PRAGMA user_version=4")
-                            elif version != 4:
+                                version = 4
+                            if version == 4:
+                                from app.sessions.resource_schema import migrate_quotas
+                                migrate_quotas(db)
+                                db.execute("PRAGMA user_version=5")
+                            elif version != 5:
                                 raise sqlite3.DatabaseError("Unsupported session schema")
                             for table in ("temporary_documents", "temporary_conversations",
                                           "temporary_messages", "temporary_selections"):
                                 db.execute(f"SELECT owner_id FROM {table} LIMIT 0")
+                            db.execute("""SELECT quota_document,pdf_bytes_charge,text_charge,index_units_charge
+                                FROM temporary_documents LIMIT 0""")
                             if db.execute("PRAGMA foreign_key_check").fetchone():
                                 raise sqlite3.DatabaseError("Invalid temporary ownership links")
                             db.execute("SELECT owner_id, credential_digest, created_at, last_activity_at, expires_at, expired_at, revoked_at, cleanup_state, cleanup_eligible_at FROM anonymous_sessions LIMIT 0")
@@ -234,13 +246,14 @@ class SessionRepository:
             raise SessionStoreUnavailable()
         await self._thread(probe)
 
-    async def _transaction(self, operation):
+    async def _transaction(self, operation, *, growing=False):
         async with self._gate:
             if not self._open:
                 raise SessionStoreUnavailable()
             def run():
                 try:
-                    with closing(self._connect()) as db:
+                    reservation = self.disk.reserve(self.path.parent, SQLITE_GROWTH_BYTES) if growing and self.disk else nullcontext()
+                    with reservation, closing(self._connect()) as db:
                         db.execute("BEGIN IMMEDIATE")
                         try:
                             result = operation(db)
@@ -266,17 +279,21 @@ class SessionRepository:
                    WHERE {column}=? AND expires_at<=? AND expired_at IS NULL AND revoked_at IS NULL""", (identifier, now))
 
     async def create(self, owner_id: str, digest: bytes, clock, timeout_seconds: int,
-                     *, max_records: int | None = None) -> AnonymousSession:
+                     *, max_records: int | None = None, max_active: int | None = None) -> AnonymousSession:
         def create(db):
             if max_records is not None and db.execute("SELECT COUNT(*) FROM anonymous_sessions").fetchone()[0] >= max_records:
                 raise SessionCapacityReached()
             now = timestamp(clock)
+            if max_active is not None and db.execute("""SELECT 1 FROM anonymous_sessions
+                WHERE expires_at>? AND expired_at IS NULL AND revoked_at IS NULL
+                LIMIT 1 OFFSET ?""", (now, max_active - 1)).fetchone():
+                raise SessionCapacityReached()
             db.execute("""INSERT INTO anonymous_sessions
                        (owner_id, credential_digest, created_at, last_activity_at, expires_at, cleanup_state)
                        VALUES (?, ?, ?, ?, ?, 'not_ready')""",
                        (owner_id, digest, now, now, now + timeout_seconds * 1_000_000))
             return _model(db.execute("SELECT * FROM anonymous_sessions WHERE owner_id=?", (owner_id,)).fetchone())
-        return await self._transaction(create)
+        return await self._transaction(create, growing=True)
 
     async def lookup(self, digest: bytes, clock) -> AnonymousSession | None:
         def lookup(db):
@@ -331,7 +348,7 @@ class SessionRepository:
             return [_model(row) for row in rows]
         return await self._transaction(candidates)
 
-    async def fenced_write(self, owner, clock, mutation, *, commit_guard=None):
+    async def fenced_write(self, owner, clock, mutation, *, commit_guard=None, growing=False):
         """Trusted synchronous adapter only; scope its SQL by the supplied owner ID.
 
         Active-session check and resource mutation share BEGIN IMMEDIATE. This
@@ -372,7 +389,7 @@ class SessionRepository:
                 commit_guard()
             db.execute("RELEASE protected_resource_write")
             return True,result
-        active,result = await self._transaction(write)
+        active,result = await self._transaction(write, growing=growing)
         if not active:
             raise denied()
         return result

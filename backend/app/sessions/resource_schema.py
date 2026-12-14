@@ -60,3 +60,25 @@ STATEMENTS = (
 def migrate_resources(db):
     for statement in STATEMENTS:
         db.execute(statement)
+
+
+def migrate_quotas(db):
+    db.execute("""ALTER TABLE temporary_documents ADD COLUMN quota_document INTEGER
+        NOT NULL DEFAULT 1 CHECK(quota_document IN (0,1))""")
+    db.execute("""ALTER TABLE temporary_documents ADD COLUMN pdf_bytes_charge INTEGER
+        DEFAULT 0 CHECK(pdf_bytes_charge >= 0)""")
+    db.execute("""ALTER TABLE temporary_documents ADD COLUMN text_charge INTEGER
+        NOT NULL DEFAULT 0 CHECK(text_charge >= 0)""")
+    db.execute("""ALTER TABLE temporary_documents ADD COLUMN index_units_charge INTEGER
+        NOT NULL DEFAULT 0 CHECK(index_units_charge >= 0)""")
+    # Version 4 had no exact text counts or pending upload sizes. Preserve
+    # unknown bytes and conservatively charge pre-existing indexes.
+    db.execute("""UPDATE temporary_documents SET
+        quota_document=CASE WHEN status='error' AND failure='upload' AND file_size=0 THEN 0 ELSE 1 END,
+        pdf_bytes_charge=CASE WHEN status IN ('uploading','deleting') AND file_size=0 THEN NULL
+            ELSE file_size END,
+        text_charge=CASE WHEN index_version IS NULL THEN 0 ELSE 4000000 END,
+        index_units_charge=CASE WHEN index_version IS NULL THEN 0 WHEN status='ready' THEN chunk_count
+            ELSE MAX(chunk_count,4096) END""")
+    db.execute("""CREATE INDEX temporary_document_quota
+        ON temporary_documents(owner_id,id) WHERE quota_document=1""")

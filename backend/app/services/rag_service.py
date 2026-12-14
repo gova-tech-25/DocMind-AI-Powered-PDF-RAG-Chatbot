@@ -12,10 +12,9 @@ from typing import List, Optional, Tuple, TYPE_CHECKING
 from chromadb.errors import NotFoundError
 from langchain_community.vectorstores.chroma import Chroma
 from langchain_core.documents import Document
-from pypdf import PdfReader
 
 from app.config import get_settings
-from app.core.exceptions import DocumentFailure
+from app.services.pdf_parser import PDFParser
 from app.database import get_chroma_client, get_user_collection_name
 from app.core.citations import SourceCitation
 from app.utils.logging import get_logger
@@ -81,48 +80,15 @@ def split_documents(documents: List[Document]) -> List[Document]:
     return chunks
 
 
-# Loader (from src/loader.py)
-def read_pdf_stream(source, source_name: str) -> tuple[list[Document], int]:
-    """Extract page text from an already authorized seekable PDF stream."""
-    try:
-        signature = source.read(5)
-        if not signature:
-            raise DocumentFailure("empty_pdf")
-        if signature != b"%PDF-":
-            raise DocumentFailure("invalid_pdf")
-        source.seek(0)
-        reader = PdfReader(source)
-        if reader.is_encrypted:
-            raise DocumentFailure("encrypted_pdf")
-        page_count = len(reader.pages)
-        documents = []
-        for index, page in enumerate(reader.pages):
-            text = page.extract_text()
-            if text and text.strip():
-                documents.append(Document(
-                    page_content=text.strip(),
-                    metadata={"source": source_name, "page": index},
-                ))
-    except DocumentFailure:
-        raise
-    except FileNotFoundError:
-        raise DocumentFailure("missing_pdf") from None
-    except OSError:
-        raise DocumentFailure("upload_failed") from None
-    except Exception:
-        raise DocumentFailure("invalid_pdf") from None
-    return documents, page_count
+def pdf_documents(pages, source_name: str) -> list[Document]:
+    return [Document(page_content=text, metadata={"source": source_name, "page": page})
+            for page, text in pages]
 
 
 def read_pdf_pages(file_path: Path) -> tuple[list[Document], int]:
-    """Extract readable pages and the original page count in one PDF pass."""
-    try:
-        with file_path.open("rb") as source:
-            return read_pdf_stream(source, file_path.name)
-    except FileNotFoundError:
-        raise DocumentFailure("missing_pdf") from None
-    except OSError:
-        raise DocumentFailure("upload_failed") from None
+    """Extract readable pages and the original page count in one isolated pass."""
+    pages, count = PDFParser(_settings).extract(lambda: file_path.open("rb"))
+    return pdf_documents(pages, file_path.name), count
 
 
 def load_pdf(file_path: Path) -> list[Document]:

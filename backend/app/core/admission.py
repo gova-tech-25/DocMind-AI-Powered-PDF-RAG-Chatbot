@@ -7,8 +7,9 @@ to the backend. The JSON guard never buffers or times response streaming.
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from collections.abc import Awaitable, Callable
-from contextlib import aclosing, contextmanager
+from contextlib import aclosing, asynccontextmanager, contextmanager
 from threading import BoundedSemaphore
 
 from anyio import CancelScope
@@ -118,6 +119,7 @@ class UploadAdmission:
         self.settings = settings
         self.authorize = authorize
         self._capacity = BoundedSemaphore(settings.upload_max_concurrent)
+        self._owners = Counter()
 
     @contextmanager
     def claim(self):
@@ -128,10 +130,26 @@ class UploadAdmission:
         finally:
             self._capacity.release()
 
+    @contextmanager
+    def claim_owner(self, owner):
+        if self._owners[owner] >= self.settings.upload_max_per_session:
+            raise rejection(503, "upload_capacity", "Session upload capacity is busy.", retry=True)
+        self._owners[owner] += 1
+        try:
+            yield
+        finally:
+            self._owners[owner] -= 1
+            if not self._owners[owner]:
+                del self._owners[owner]
+
 
 class UploadRoute(APIRoute):
     async def authorize_upload(self, request: Request, admission: UploadAdmission):
-        await admission.authorize(request)
+        return await admission.authorize(request)
+
+    @asynccontextmanager
+    async def upload_scope(self, request, admission, owner, wire_bytes):
+        yield request.receive
 
     def get_route_handler(self):
         original = super().get_route_handler()
@@ -148,39 +166,40 @@ class UploadRoute(APIRoute):
             if length is not None and length > limit:
                 raise rejection(413, "request_too_large", "The request body exceeds the configured limit.")
             with admission.claim():
-                await self.authorize_upload(request, admission)
+                owner = await self.authorize_upload(request, admission)
                 content_type, _ = parse_options_header(request.headers.get("content-type", ""))
                 if content_type != b"multipart/form-data":
                     raise rejection(415, "unsupported_content_type", "Use multipart/form-data for PDF uploads.")
-                request._receive = BodyReader(request.scope, request.receive, limit,
-                                              settings.upload_body_timeout_seconds)
-                parser = None
-                form = None
-                try:
-                    async with aclosing(request.stream()) as stream:
-                        parser = StrictMultipartParser(
-                            request.headers, stream, max_files=settings.upload_max_files if batch else 1,
-                            max_fields=settings.upload_max_fields, max_part_size=settings.upload_max_field_bytes,
-                        )
-                        form = await parser.parse()
-                    # The same Request enters FastAPI; reuse its parsed form rather
-                    # than buffering/replaying the body or parsing it a second time.
-                    request._form = form
-                    # Endpoint auth intentionally revalidates after a potentially
-                    # slow body, preserving disabled-account rejection at processing.
-                    return await original(request)
-                except MultiPartException:
-                    raise rejection(400, "invalid_multipart", "Invalid or incomplete multipart upload.") from None
-                except ClientDisconnect:
-                    raise rejection(400, "upload_disconnected", "The upload was disconnected.") from None
-                except RequestValidationError:
-                    raise rejection(422, "invalid_upload_fields", "The required upload fields are invalid.") from None
-                finally:
-                    with CancelScope(shield=True):
-                        if parser is not None:
-                            parser.close_files()
-                        if form is not None:
-                            await form.close()
+                async with self.upload_scope(request, admission, owner, limit if length is None else length) as receive:
+                    request._receive = BodyReader(request.scope, receive, limit,
+                                                  settings.upload_body_timeout_seconds)
+                    parser = None
+                    form = None
+                    try:
+                        async with aclosing(request.stream()) as stream:
+                            parser = StrictMultipartParser(
+                                request.headers, stream, max_files=settings.upload_max_files if batch else 1,
+                                max_fields=settings.upload_max_fields, max_part_size=settings.upload_max_field_bytes,
+                            )
+                            form = await parser.parse()
+                        # The same Request enters FastAPI; reuse its parsed form rather
+                        # than buffering/replaying the body or parsing it a second time.
+                        request._form = form
+                        # Endpoint auth intentionally revalidates after a potentially
+                        # slow body, preserving disabled-account rejection at processing.
+                        return await original(request)
+                    except MultiPartException:
+                        raise rejection(400, "invalid_multipart", "Invalid or incomplete multipart upload.") from None
+                    except ClientDisconnect:
+                        raise rejection(400, "upload_disconnected", "The upload was disconnected.") from None
+                    except RequestValidationError:
+                        raise rejection(422, "invalid_upload_fields", "The required upload fields are invalid.") from None
+                    finally:
+                        with CancelScope(shield=True):
+                            if parser is not None:
+                                parser.close_files()
+                            if form is not None:
+                                await form.close()
 
         return admitted
 

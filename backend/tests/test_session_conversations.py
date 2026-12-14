@@ -235,6 +235,7 @@ def test_active_cookie_and_idempotency_survive_application_restart(conversations
         return await repository.save_turn(identity, identifier, "restart", question="Q", answer="A")
 
     original = api.http.portal.call(save, api.app.state.session_messages)
+    api.close()
     restarted = main.create_application()
     with TestClient(restarted, base_url=ORIGIN) as client:
         restarted.state.anonymous_sessions.clock = api.clock
@@ -366,12 +367,12 @@ def test_publish_crossing_expiry_rolls_back_and_retains_cleanup(conversations, m
     before = [table(api, name) for name in ("conversations", "selections", "messages")]
     original = api.repo.fenced_write
 
-    async def cross_deadline(owner, clock, mutation):
+    async def cross_deadline(owner, clock, mutation, **options):
         def write(db, key):
             result = mutation(db, key)
             api.clock.advance(3600)
             return result
-        return await original(owner, clock, write)
+        return await original(owner, clock, write, **options)
 
     monkeypatch.setattr(api.repo, "fenced_write", cross_deadline)
     ops = {

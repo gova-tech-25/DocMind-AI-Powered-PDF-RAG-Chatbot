@@ -40,13 +40,13 @@ class AnonymousSessionService:
             self.on_terminal(session.owner_id)
         return _active(session)
 
-    async def create(self, *, max_records: int | None = None) -> CreatedSession:
+    async def create(self, *, max_records: int | None = None, max_active: int | None = None) -> CreatedSession:
         for _ in range(3):
             credential = secrets.token_urlsafe(32)
             owner_id = "anon_" + uuid4().hex
             try:
                 session = await self.repository.create(owner_id, credential_digest(credential), self.clock,
-                                                       self.inactivity_seconds, max_records=max_records)
+                                                       self.inactivity_seconds, max_records=max_records, max_active=max_active)
                 return CreatedSession(session, credential)
             except SessionCollision:
                 continue

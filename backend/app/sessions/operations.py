@@ -59,18 +59,18 @@ class OperationCoordinator:
         require_identity(owner)
         if owner.owner_type != OwnerType.SESSION:
             raise denied()
-        current = await self.authorizer.revalidate(owner)
         if self._closed:
             raise denied()
-        count = sum(op.owner.owner_id==current.owner_id for op in self._operations)
+        count = sum(op.owner.owner_id==owner.owner_id for op in self._operations)
         if len(self._operations)>=self.max_operations or count>=self.max_per_owner:
             raise HTTPException(503,{"code":"operation_capacity","message":"Session operations are busy."},
                                 headers={"Retry-After":"1","Cache-Control":"no-store"})
-        operation = SessionOperation(self,current)
+        operation = SessionOperation(self,owner)
         self._operations.add(operation)
         self._available.set()
         try:
-            # Catch a terminal transition between first validation and insertion.
+            # Reserve before entering the SQLite wait path. The owner is
+            # revalidated before any protected work begins.
             await operation.checkpoint()
             yield operation
         finally:

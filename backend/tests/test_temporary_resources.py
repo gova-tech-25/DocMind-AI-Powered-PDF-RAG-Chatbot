@@ -42,7 +42,7 @@ async def test_schema_restart_and_owner_scoped_pages(store):
             await repository.get(b, page[0]["id"])
         assert error.value.status_code == 404
     assert all(row["storage_ref"] == row["id"] for row in rows)
-    assert await repo._transaction(lambda db: db.execute("PRAGMA user_version").fetchone()[0]) == 4
+    assert await repo._transaction(lambda db: db.execute("PRAGMA user_version").fetchone()[0]) == 5
     assert await repo._transaction(lambda db: db.execute("PRAGMA foreign_keys").fetchone()[0]) == 1
 
 
