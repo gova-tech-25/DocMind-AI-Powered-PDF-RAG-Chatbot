@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from app.core.citations import SourceCitation
 from app.ownership import not_found
+from app.services.context_budget import MAX_HISTORY_QUESTIONS, MAX_QUESTION_CHARACTERS
 from app.sessions.quotas import reserve_upload
 from app.sessions.repository import timestamp
 
@@ -202,9 +203,10 @@ class MessageRepository(_Repository):
 
         def read(db, key):
             _row(db, "temporary_conversations", key, conversation)
-            rows = db.execute("""SELECT substr(content,1,500) FROM temporary_messages
+            rows = db.execute("""SELECT CASE WHEN length(content) <= ? THEN content END FROM temporary_messages
                 WHERE owner_id=? AND conversation_id=? AND role='user'
-                ORDER BY sequence DESC LIMIT 4""", (key, conversation)).fetchall()
+                ORDER BY sequence DESC LIMIT ?""", (MAX_QUESTION_CHARACTERS, key, conversation,
+                                                     MAX_HISTORY_QUESTIONS)).fetchall()
             return [row[0] for row in reversed(rows)]
         return await self._run(owner, read)
 

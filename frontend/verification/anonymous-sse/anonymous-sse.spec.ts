@@ -42,9 +42,13 @@ async function provision(operation: () => Promise<APIResponse>, busyCodes: strin
   const end = Date.now() + 12_000;
   for (;;) {
     const response = await operation();
-    if (![409, 503].includes(response.status()) || Date.now() >= end) return response;
+    if (![409, 503].includes(response.status())) return response;
     const detail = (await response.json()).detail;
-    if (!busyCodes.includes(detail?.code)) return response;
+    if (process.env.DOCMIND_REPORT_ADMISSION === '1') {
+      console.log(JSON.stringify({ fixtureAdmission: response.status(), code: detail?.code,
+        retryAfter: response.headers()['retry-after'] ?? null }));
+    }
+    if (Date.now() >= end || !busyCodes.includes(detail?.code)) return response;
     // Only setup may contend for upload/index capacity. Query attempts are never retried.
     await new Promise(resolve => setTimeout(resolve, 200));
   }
@@ -254,6 +258,25 @@ test('one accepted provider error completes without resend or persistent turn', 
   expect(answer.events[1]).toMatchObject({ type: 'error', code: 'generation_unavailable', message: 'Generation did not complete.' });
   expect(await observe(page, a.conversation, id)).toMatchObject({ opened: 1, closed: 1, stored: 0 });
   await proveTransport(page, testInfo, a, id, answer, response, 'error', diagnostic);
+});
+
+test('invalid citations are rejected and an explicit abstention can complete', async ({ page }) => {
+  const a = await owner(page);
+  const invalid = randomUUID();
+  await send(page, a.url, invalid, a.csrf, 'generation', caption + ' fixture-fabricated-' + invalid);
+  const rejected = await result(page);
+  expect(rejected.events.map(event => event.type)).toEqual(['start', 'error']);
+  expect(rejected.events[1]).toMatchObject({ type: 'error', code: 'generation_invalid_answer' });
+  expect(JSON.stringify(rejected.events)).not.toContain('S99');
+  expect((await observe(page, a.conversation, invalid)).stored).toBe(0);
+
+  await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
+  const abstained = randomUUID();
+  await send(page, a.url, abstained, a.csrf, 'generation', caption + ' fixture-abstain-' + abstained);
+  const accepted = await result(page);
+  expect(accepted.events.map(event => event.type)).toEqual(['start', 'response', 'complete']);
+  expect(accepted.events[1].result).toMatchObject({ generation_status: 'insufficient_evidence', citations: [] });
+  expect((await observe(page, a.conversation, abstained)).stored).toBe(2);
 });
 
 test('the production frame reader handles fragmented UTF-8, multiline data and premature EOF', async ({ page }) => {

@@ -10,6 +10,8 @@ from anyio import CancelScope, fail_after
 from fastapi import HTTPException
 
 from app.services import llm_service
+from app.services.context_budget import ContextBudgetError
+from app.services.grounded_answer import InvalidGroundedAnswer, insufficient_answer, validate_selected_answer
 from app.services.provider_config import ProviderUnavailable
 from app.sessions.http import error
 from app.sessions.repository import SessionStoreUnavailable
@@ -45,10 +47,11 @@ def _eligible(snapshot):
 
 
 class SessionQueries:
-    def __init__(self, *, admission, generation_timeout):
+    def __init__(self, *, admission, generation_timeout, context_profiles=None):
         self._active = set()
         self.admission = admission
         self.generation_timeout = generation_timeout
+        self.context_profiles = context_profiles or {}
 
     @contextmanager
     def claim(self, owner, conversation, request_id):
@@ -61,9 +64,9 @@ class SessionQueries:
         finally:
             self._active.remove(key)
 
-    async def _answer(self, operation, factory, question, history, evidence):
+    async def _answer(self, operation, factory, question, history, evidence, *, worker, authorize_prompt):
         if not evidence:
-            return llm_service.GroundedAnswer(llm_service.INSUFFICIENT_EVIDENCE, []), None
+            return insufficient_answer(), None, None
         scope = CancelScope()
 
         async def stop_on_termination():
@@ -75,7 +78,9 @@ class SessionQueries:
             with scope:
                 with fail_after(self.generation_timeout):
                     provider = factory()
-                    prepared = llm_service.prepare_selected_answer(question, history, evidence, provider)
+                    prepared = await worker(llm_service.prepare_selected_answer, question, history, evidence,
+                                            provider, self.context_profiles)
+                    await authorize_prompt()
                     delivery = llm_service.streaming_mode(prepared)
                     pieces, length = [], 0
                     async with aclosing(llm_service.stream_answer_text(prepared, native=delivery == "native")) as stream:
@@ -87,10 +92,11 @@ class SessionQueries:
                     answer = "".join(pieces).strip()
                     if not answer:
                         raise ProviderUnavailable("Generation returned no text.")
-                    return llm_service.validate_answer(answer, evidence), delivery
+                    await worker(prepared.context.check_output, answer)
+                    return validate_selected_answer(answer, prepared.evidence), delivery, prepared.context.usage
             await operation.checkpoint()
             raise QueryCancelled()
-        except (TimeoutError, HTTPException, QueryCancelled):
+        except (TimeoutError, HTTPException, QueryCancelled, ContextBudgetError, InvalidGroundedAnswer):
             raise
         except Exception:
             raise ProviderUnavailable("Generation did not complete.") from None
@@ -131,12 +137,25 @@ class SessionQueries:
             raise error(409, "selection_changed", "The selected documents changed during this request.")
 
         delivery = None
+        generation_status = None
+        context_usage = None
         passages = []
         answer = None
         if mode == "generation":
-            generated, delivery = await self._answer(
-                operation, sessions.session_query_provider_factory, question, history, evidence)
+            async def authorize_prompt():
+                current = await operation.checkpoint()
+                if cancelled.is_set():
+                    raise QueryCancelled()
+                if await selections.snapshot(current, conversation) != snapshot:
+                    raise error(409, "selection_changed", "The selected documents changed during this request.")
+                if cancelled.is_set():
+                    raise QueryCancelled()
+
+            generated, delivery, context_usage = await self._answer(
+                operation, sessions.session_query_provider_factory, question, history, evidence,
+                worker=sessions.session_index.pdfs._io, authorize_prompt=authorize_prompt)
             answer, citations = generated.text, generated.sources
+            generation_status = generated.status
             content = answer
         else:
             citations = [item.citation() for item in evidence]
@@ -152,6 +171,10 @@ class SessionQueries:
             "answer": answer, "passages": passages,
             "citations": [c.model_dump(mode="json") for c in citations],
         }}
+        if context_usage is not None:
+            query["result"]["context_budget"] = asdict(context_usage)
+        if generation_status is not None:
+            query["result"]["generation_status"] = generation_status
 
         def selection_guard(db, key):
             if SelectionRepository.read_snapshot(db, key, conversation) != snapshot:
@@ -213,6 +236,10 @@ class SessionQueries:
             yield failure("index_unavailable", "The selected index cannot serve this query.")
         except TimeoutError:
             yield failure("generation_timeout", "Generation timed out.")
+        except ContextBudgetError as exc:
+            yield failure(exc.code, str(exc))
+        except InvalidGroundedAnswer:
+            yield failure("generation_invalid_answer", "The generated answer failed evidence validation.")
         except ProviderUnavailable:
             yield failure("generation_unavailable", "Generation did not complete.")
         except HTTPException as exc:

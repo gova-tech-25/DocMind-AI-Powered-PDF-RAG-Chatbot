@@ -1,0 +1,544 @@
+{
+  "dataset_version": "docmind-dense-v1.0.0",
+  "dataset_sha256": "dd00f1e01d2da4a235b6d68debf579f8d022570f481330b479fd73da36a7acfa",
+  "fixture_sha256": {
+    "eval_handbook.pdf": "971f3d2ec72fd9ef24b83048079e34158872deadde6c71f731abbcd61fa4016e",
+    "policy_supplement.pdf": "4d9e56ff9379d2d83f79e28e444fb866a51f3610207db984bb52a33f6597b2c2"
+  },
+  "index_config": {
+    "chunk_size": 1000,
+    "dimensions": 384,
+    "distance": "l2",
+    "model": "sentence-transformers/all-MiniLM-L6-v2",
+    "normalized": true,
+    "overlap": 200,
+    "page_base": 0,
+    "revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+    "schema": 1,
+    "splitter": "recursive-characters"
+  },
+  "index_fingerprint": "v1_b5bbf7c2683c4438e5f1b96b04f3769b1254eca4c902b9966a02c39c9e36d1d4",
+  "execution": {
+    "device": "cpu",
+    "distance_metric": "squared_l2",
+    "embedding_max_tokens": 256,
+    "generation": "disabled",
+    "mkl_threads": "2",
+    "omp_threads": "2",
+    "packages": {
+      "chromadb": "1.5.9",
+      "langchain-huggingface": "1.2.2",
+      "langchain-text-splitters": "1.2.0",
+      "pypdf": "7.3.1",
+      "sentence-transformers": "5.6.1",
+      "torch": "2.13.0+cpu",
+      "transformers": "5.14.1"
+    },
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.36",
+    "production_k": 4,
+    "python": "3.13.18",
+    "selection": "both synthetic fixture PDFs",
+    "token_budget_simulation": "none",
+    "top_k": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "trials_per_question_per_k": 2
+  },
+  "verification": {
+    "foreign_conversation_fenced": true,
+    "selected_document_isolation": true,
+    "sse_top_k_parity": true
+  },
+  "runtime_baseline": "c89fd7459230036fc0245cb648d346d3e6a181ba",
+  "workspace_date": "2026-12-14",
+  "verification_container": {
+    "image_id": "sha256:0bc8caebc34cfa67da79669ae73429f532b00ae6c09977bc68fbb719ee1d3adc",
+    "network": "none",
+    "docker_logical_cpus": 12,
+    "docker_memory_bytes": 8175501312,
+    "read_only_cached_snapshot": true
+  },
+  "reproducibility": {
+    "rankings_compared": 115,
+    "equivalent_duplicate_ties": [
+      {
+        "case": "C02",
+        "k": "1"
+      },
+      {
+        "case": "C06",
+        "k": "8"
+      },
+      {
+        "case": "H10",
+        "k": "8"
+      },
+      {
+        "case": "H11",
+        "k": "8"
+      },
+      {
+        "case": "H13",
+        "k": "1"
+      }
+    ]
+  },
+  "source_evidence_sha256": {
+    "dense-v1-baseline.json": "1f56a2a9b04773a7767e943f8b7d96ced597fcd0bb76808fbfff5c568b9ed1e1",
+    "dense-v1-repeat.json": "275fefa819e3cc7555c890834c7e842760198c55639e1b0d9a41a9d3a7a1d168"
+  },
+  "summary": {
+    "calibration": {
+      "answerable": 6,
+      "by_k": {
+        "1": {
+          "all_relevant": 0.5,
+          "context_chars": {
+            "maximum": 342,
+            "median": 318,
+            "minimum": 221,
+            "n": 7,
+            "p05": 221.0,
+            "p95": 339.3
+          },
+          "duplicate_evidence_queries": 0,
+          "hit_rate": 0.8333333333333334,
+          "lookup_latency_ms": {
+            "maximum": 88.877423,
+            "median": 52.040616,
+            "minimum": 42.188658,
+            "n": 14,
+            "p05": 45.7012931,
+            "p95": 77.19145065000001
+          },
+          "mrr": 0.8333333333333334,
+          "ndcg": 0.8333333333333334,
+          "precision": 0.8333333333333334,
+          "recall": 0.6666666666666666
+        },
+        "2": {
+          "all_relevant": 0.8333333333333334,
+          "context_chars": {
+            "maximum": 677,
+            "median": 606,
+            "minimum": 452,
+            "n": 7,
+            "p05": 478.7,
+            "p95": 676.1
+          },
+          "duplicate_evidence_queries": 1,
+          "hit_rate": 0.8333333333333334,
+          "lookup_latency_ms": {
+            "maximum": 85.411595,
+            "median": 56.255491,
+            "minimum": 42.145746,
+            "n": 14,
+            "p05": 44.312352649999994,
+            "p95": 78.92944985
+          },
+          "mrr": 0.8333333333333334,
+          "ndcg": 0.8333333333333334,
+          "precision": 0.5833333333333334,
+          "recall": 0.8333333333333334
+        },
+        "4": {
+          "all_relevant": 1.0,
+          "context_chars": {
+            "maximum": 1797,
+            "median": 1329,
+            "minimum": 1161,
+            "n": 7,
+            "p05": 1169.7,
+            "p95": 1690.5
+          },
+          "duplicate_evidence_queries": 1,
+          "hit_rate": 1.0,
+          "lookup_latency_ms": {
+            "maximum": 91.013534,
+            "median": 56.5945085,
+            "minimum": 46.212246,
+            "n": 14,
+            "p05": 46.741286200000005,
+            "p95": 85.0679307
+          },
+          "mrr": 0.8888888888888888,
+          "ndcg": 0.9166666666666666,
+          "precision": 0.3333333333333333,
+          "recall": 1.0
+        },
+        "8": {
+          "all_relevant": 1.0,
+          "context_chars": {
+            "maximum": 3920,
+            "median": 3350,
+            "minimum": 2295,
+            "n": 7,
+            "p05": 2296.2,
+            "p95": 3909.2
+          },
+          "duplicate_evidence_queries": 5,
+          "hit_rate": 1.0,
+          "lookup_latency_ms": {
+            "maximum": 88.110525,
+            "median": 54.7505365,
+            "minimum": 47.918696,
+            "n": 14,
+            "p05": 48.6485641,
+            "p95": 78.5021405
+          },
+          "mrr": 0.8888888888888888,
+          "ndcg": 0.9166666666666666,
+          "precision": 0.16666666666666666,
+          "recall": 1.0
+        }
+      },
+      "distances": {
+        "irrelevant": {
+          "maximum": 2.028564929962158,
+          "median": 1.703562319278717,
+          "minimum": 1.1119426488876343,
+          "n": 64,
+          "p05": 1.278456938266754,
+          "p95": 2.0170077681541443
+        },
+        "relevant": {
+          "maximum": 1.3683185577392578,
+          "median": 1.044382095336914,
+          "minimum": 0.5294641256332397,
+          "n": 8,
+          "p05": 0.5816149353981018,
+          "p95": 1.3089668571949005
+        },
+        "unanswerable_nearest": {
+          "maximum": 1.1047873497009277,
+          "median": 1.1047873497009277,
+          "minimum": 1.1047873497009277,
+          "n": 1,
+          "p05": 1.1047873497009277,
+          "p95": 1.1047873497009277
+        }
+      },
+      "questions": 7
+    },
+    "held_out": {
+      "answerable": 12,
+      "by_k": {
+        "1": {
+          "all_relevant": 0.6666666666666666,
+          "context_chars": {
+            "maximum": 555,
+            "median": 318.0,
+            "minimum": 225,
+            "n": 16,
+            "p05": 225.0,
+            "p95": 395.25
+          },
+          "duplicate_evidence_queries": 0,
+          "hit_rate": 1.0,
+          "lookup_latency_ms": {
+            "maximum": 195.859573,
+            "median": 66.941149,
+            "minimum": 44.190531,
+            "n": 32,
+            "p05": 45.092629450000004,
+            "p95": 101.57055595
+          },
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "precision": 1.0,
+          "recall": 0.8333333333333334
+        },
+        "2": {
+          "all_relevant": 1.0,
+          "context_chars": {
+            "maximum": 1565,
+            "median": 650.0,
+            "minimum": 452,
+            "n": 16,
+            "p05": 452.0,
+            "p95": 899.0
+          },
+          "duplicate_evidence_queries": 2,
+          "hit_rate": 1.0,
+          "lookup_latency_ms": {
+            "maximum": 140.457332,
+            "median": 74.670518,
+            "minimum": 43.389069,
+            "n": 32,
+            "p05": 45.893947649999994,
+            "p95": 109.42324165
+          },
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "precision": 0.6666666666666666,
+          "recall": 1.0
+        },
+        "4": {
+          "all_relevant": 1.0,
+          "context_chars": {
+            "maximum": 2867,
+            "median": 1273.0,
+            "minimum": 1012,
+            "n": 16,
+            "p05": 1014.25,
+            "p95": 1873.25
+          },
+          "duplicate_evidence_queries": 3,
+          "hit_rate": 1.0,
+          "lookup_latency_ms": {
+            "maximum": 170.092442,
+            "median": 73.60597050000001,
+            "minimum": 45.992335,
+            "n": 32,
+            "p05": 48.24391,
+            "p95": 109.69228319999999
+          },
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "precision": 0.3333333333333333,
+          "recall": 1.0
+        },
+        "8": {
+          "all_relevant": 1.0,
+          "context_chars": {
+            "maximum": 4082,
+            "median": 2405.5,
+            "minimum": 2299,
+            "n": 16,
+            "p05": 2299.0,
+            "p95": 3575.75
+          },
+          "duplicate_evidence_queries": 12,
+          "hit_rate": 1.0,
+          "lookup_latency_ms": {
+            "maximum": 382.880541,
+            "median": 70.747668,
+            "minimum": 42.740833,
+            "n": 32,
+            "p05": 46.095457599999996,
+            "p95": 123.1791608
+          },
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "precision": 0.16666666666666666,
+          "recall": 1.0
+        }
+      },
+      "distances": {
+        "irrelevant": {
+          "maximum": 2.103861093521118,
+          "median": 1.636881947517395,
+          "minimum": 0.7623833417892456,
+          "n": 128,
+          "p05": 1.3088168323040008,
+          "p95": 1.9617939352989198
+        },
+        "relevant": {
+          "maximum": 1.3687936067581177,
+          "median": 1.0512428283691406,
+          "minimum": 0.5844157338142395,
+          "n": 16,
+          "p05": 0.6191966533660889,
+          "p95": 1.3038085997104645
+        },
+        "unanswerable_nearest": {
+          "maximum": 1.3098011016845703,
+          "median": 1.077852189540863,
+          "minimum": 0.836955189704895,
+          "n": 4,
+          "p05": 0.839977377653122,
+          "p95": 1.3081211268901825
+        }
+      },
+      "questions": 16
+    }
+  },
+  "repeat_total_ms": {
+    "calibration": {
+      "1": {
+        "maximum": 54.376889,
+        "median": 42.455698999999996,
+        "minimum": 37.628753,
+        "n": 14,
+        "p05": 38.615764999999996,
+        "p95": 52.27433465
+      },
+      "2": {
+        "maximum": 60.617479,
+        "median": 43.3994335,
+        "minimum": 38.235321,
+        "n": 14,
+        "p05": 39.03615935,
+        "p95": 58.33476805
+      },
+      "4": {
+        "maximum": 58.423344,
+        "median": 44.891287000000005,
+        "minimum": 37.514447,
+        "n": 14,
+        "p05": 37.747771,
+        "p95": 58.15254165
+      },
+      "8": {
+        "maximum": 59.818959,
+        "median": 44.0490205,
+        "minimum": 36.183656,
+        "n": 14,
+        "p05": 37.6065164,
+        "p95": 54.1254322
+      }
+    },
+    "held_out": {
+      "1": {
+        "maximum": 58.65443,
+        "median": 40.217929999999996,
+        "minimum": 35.105172,
+        "n": 32,
+        "p05": 36.0062588,
+        "p95": 53.96756275
+      },
+      "2": {
+        "maximum": 52.86115,
+        "median": 39.6610785,
+        "minimum": 33.480236,
+        "n": 32,
+        "p05": 36.66861265,
+        "p95": 47.50441985
+      },
+      "4": {
+        "maximum": 55.684246,
+        "median": 39.875744999999995,
+        "minimum": 35.140349,
+        "n": 32,
+        "p05": 36.188091299999996,
+        "p95": 53.1202009
+      },
+      "8": {
+        "maximum": 57.419727,
+        "median": 40.674445500000004,
+        "minimum": 35.0452,
+        "n": 32,
+        "p05": 35.745300650000004,
+        "p95": 50.3480499
+      }
+    }
+  },
+  "catalogue": {
+    "eval_handbook.pdf#p1:c0": {
+      "document": "eval_handbook.pdf",
+      "embedding_tokens": 56,
+      "ordinal": 0,
+      "page": 1,
+      "text_sha256": "4a07611bb25122e105fc25659f0b179f4ba7b881e34d3a3db6d395a8a011a66f"
+    },
+    "eval_handbook.pdf#p2:c1": {
+      "document": "eval_handbook.pdf",
+      "embedding_tokens": 56,
+      "ordinal": 1,
+      "page": 2,
+      "text_sha256": "957328786298b822062a415580ae172f593d2e04cc90b89c54953dda9d5f071d"
+    },
+    "eval_handbook.pdf#p3:c2": {
+      "document": "eval_handbook.pdf",
+      "embedding_tokens": 60,
+      "ordinal": 2,
+      "page": 3,
+      "text_sha256": "c025419f40a7eee64ee0f730b809e3264ffcdcba7ad0c09352727152a1f72e0b"
+    },
+    "eval_handbook.pdf#p4:c3": {
+      "document": "eval_handbook.pdf",
+      "embedding_tokens": 56,
+      "ordinal": 3,
+      "page": 4,
+      "text_sha256": "8f49593322c8d174634ed741bbec626dc56b7bf4c97726950751e3e11495b6ba"
+    },
+    "policy_supplement.pdf#p1:c0": {
+      "document": "policy_supplement.pdf",
+      "embedding_tokens": 36,
+      "ordinal": 0,
+      "page": 1,
+      "text_sha256": "80383cb025f92652cde6c54bd6fabc2802183c8034d3fb6b232cab0cf8e412ac"
+    },
+    "policy_supplement.pdf#p2:c1": {
+      "document": "policy_supplement.pdf",
+      "embedding_tokens": 39,
+      "ordinal": 1,
+      "page": 2,
+      "text_sha256": "a7d0a0fa90515c2bb22db37d9b4663f9f89839b1a87c9c5c71288eedbd8ae14e"
+    },
+    "policy_supplement.pdf#p3:c2": {
+      "document": "policy_supplement.pdf",
+      "embedding_tokens": 26,
+      "ordinal": 2,
+      "page": 3,
+      "text_sha256": "56212c3033ee32af8b4869706a0eef27ddc42a79d68a6f03767af533b16c57b6"
+    },
+    "policy_supplement.pdf#p4:c3": {
+      "document": "policy_supplement.pdf",
+      "embedding_tokens": 30,
+      "ordinal": 3,
+      "page": 4,
+      "text_sha256": "b8b630747277537afcfeaba6a170d4ef6ab1ec75016d80bf792a0fbfdb3612a6"
+    },
+    "policy_supplement.pdf#p5:c4": {
+      "document": "policy_supplement.pdf",
+      "embedding_tokens": 30,
+      "ordinal": 4,
+      "page": 5,
+      "text_sha256": "b8b630747277537afcfeaba6a170d4ef6ab1ec75016d80bf792a0fbfdb3612a6"
+    },
+    "policy_supplement.pdf#p6:c5": {
+      "document": "policy_supplement.pdf",
+      "embedding_tokens": 138,
+      "ordinal": 5,
+      "page": 6,
+      "text_sha256": "0a731308e4d91300c62555e434f45e4e82f25f07d522bc871eeb530e60992af8"
+    },
+    "policy_supplement.pdf#p6:c6": {
+      "document": "policy_supplement.pdf",
+      "embedding_tokens": 137,
+      "ordinal": 6,
+      "page": 6,
+      "text_sha256": "161532f5a58726e7b73274d757cf1ba2d31bc94ed70d26300456369e583bec61"
+    },
+    "policy_supplement.pdf#p6:c7": {
+      "document": "policy_supplement.pdf",
+      "embedding_tokens": 73,
+      "ordinal": 7,
+      "page": 6,
+      "text_sha256": "752fd4a1f68de573ad4cd4c9b1bd0dd09a5f59f21e919819ce76e329d8e88a5f"
+    }
+  },
+  "ranking_row_fields": [
+    "chunk",
+    "squared_l2"
+  ],
+  "case_map": {
+    "C01": {"relevant":["eval_handbook.pdf#p1:c0"],"all_hits":[["eval_handbook.pdf#p1:c0",0.5294641256332397],["eval_handbook.pdf#p4:c3",1.1119426488876343],["eval_handbook.pdf#p3:c2",1.1441365480422974],["eval_handbook.pdf#p2:c1",1.2639613151550293],["policy_supplement.pdf#p4:c3",1.5053341388702393],["policy_supplement.pdf#p5:c4",1.5053341388702393],["policy_supplement.pdf#p1:c0",1.5234477519989014],["policy_supplement.pdf#p2:c1",1.57467520236969],["policy_supplement.pdf#p6:c7",1.6678669452667236],["policy_supplement.pdf#p6:c6",1.6932870149612427],["policy_supplement.pdf#p6:c5",1.7917245626449585],["policy_supplement.pdf#p3:c2",2.0265614986419678]],"top_k":{"1":{"hits":[["eval_handbook.pdf#p1:c0",0.5294641256332397]],"context_chars":333,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":14.365191,"lookup_ms":27.823467,"total_ms":42.188658},{"embedding_ms":18.725816,"lookup_ms":37.288475,"total_ms":56.014291}]},"2":{"hits":[["eval_handbook.pdf#p1:c0",0.5294641256332397],["eval_handbook.pdf#p4:c3",1.1119426488876343]],"context_chars":665,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":12.65086,"lookup_ms":29.494886,"total_ms":42.145746},{"embedding_ms":15.910784,"lookup_ms":40.094281,"total_ms":56.005065}]},"4":{"hits":[["eval_handbook.pdf#p1:c0",0.5294641256332397],["eval_handbook.pdf#p4:c3",1.1119426488876343],["eval_handbook.pdf#p3:c2",1.1441365480422974],["eval_handbook.pdf#p2:c1",1.2639613151550293]],"context_chars":1329,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":14.286688,"lookup_ms":34.675626,"total_ms":48.962314},{"embedding_ms":15.032855,"lookup_ms":41.473671,"total_ms":56.506526}]},"8":{"hits":[["eval_handbook.pdf#p1:c0",0.5294641256332397],["eval_handbook.pdf#p4:c3",1.1119426488876343],["eval_handbook.pdf#p3:c2",1.1441365480422974],["eval_handbook.pdf#p2:c1",1.2639613151550293],["policy_supplement.pdf#p4:c3",1.5053341388702393],["policy_supplement.pdf#p5:c4",1.5053341388702393],["policy_supplement.pdf#p1:c0",1.5234477519989014],["policy_supplement.pdf#p2:c1",1.57467520236969]],"context_chars":2299,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.125,"recall":1.0},"latency_trials":[{"embedding_ms":16.334799,"lookup_ms":32.706771,"total_ms":49.04157},{"embedding_ms":16.383164,"lookup_ms":38.672657,"total_ms":55.055821}]}}},
+    "C02": {"relevant":["eval_handbook.pdf#p1:c0"],"all_hits":[["policy_supplement.pdf#p4:c3",1.3605988025665283],["policy_supplement.pdf#p5:c4",1.3605988025665283],["eval_handbook.pdf#p1:c0",1.3683185577392578],["policy_supplement.pdf#p6:c6",1.5797194242477417],["policy_supplement.pdf#p6:c5",1.5998916625976562],["policy_supplement.pdf#p6:c7",1.6079232692718506],["policy_supplement.pdf#p1:c0",1.7627029418945312],["policy_supplement.pdf#p2:c1",1.77445650100708],["eval_handbook.pdf#p4:c3",1.8241825103759766],["eval_handbook.pdf#p2:c1",1.904891014099121],["eval_handbook.pdf#p3:c2",1.9944632053375244],["policy_supplement.pdf#p3:c2",2.0155537128448486]],"top_k":{"1":{"hits":[["policy_supplement.pdf#p4:c3",1.3605988025665283]],"context_chars":225,"exact_duplicates":0,"missing_relevant":["eval_handbook.pdf#p1:c0"],"quality":{"all_relevant":0.0,"hit_rate":0.0,"mrr":0.0,"ndcg":0.0,"precision":0.0,"recall":0.0},"latency_trials":[{"embedding_ms":20.839219,"lookup_ms":28.943272,"total_ms":49.782491},{"embedding_ms":17.982401,"lookup_ms":33.595032,"total_ms":51.577433}]},"2":{"hits":[["policy_supplement.pdf#p4:c3",1.3605988025665283],["policy_supplement.pdf#p5:c4",1.3605988025665283]],"context_chars":452,"exact_duplicates":1,"missing_relevant":["eval_handbook.pdf#p1:c0"],"quality":{"all_relevant":0.0,"hit_rate":0.0,"mrr":0.0,"ndcg":0.0,"precision":0.0,"recall":0.0},"latency_trials":[{"embedding_ms":20.860171,"lookup_ms":39.640541,"total_ms":60.500712},{"embedding_ms":13.883192,"lookup_ms":35.503765,"total_ms":49.386957}]},"4":{"hits":[["policy_supplement.pdf#p4:c3",1.3605988025665283],["policy_supplement.pdf#p5:c4",1.3605988025665283],["eval_handbook.pdf#p1:c0",1.3683185577392578],["policy_supplement.pdf#p6:c6",1.5797194242477417]],"context_chars":1797,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":0.3333333333333333,"ndcg":0.5,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":19.297734,"lookup_ms":37.384757,"total_ms":56.682491},{"embedding_ms":16.810194,"lookup_ms":32.513403,"total_ms":49.323597}]},"8":{"hits":[["policy_supplement.pdf#p4:c3",1.3605988025665283],["policy_supplement.pdf#p5:c4",1.3605988025665283],["eval_handbook.pdf#p1:c0",1.3683185577392578],["policy_supplement.pdf#p6:c6",1.5797194242477417],["policy_supplement.pdf#p6:c5",1.5998916625976562],["policy_supplement.pdf#p6:c7",1.6079232692718506],["policy_supplement.pdf#p1:c0",1.7627029418945312],["policy_supplement.pdf#p2:c1",1.77445650100708]],"context_chars":3884,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":0.3333333333333333,"ndcg":0.5,"precision":0.125,"recall":1.0},"latency_trials":[{"embedding_ms":18.679121,"lookup_ms":36.906544,"total_ms":55.585665},{"embedding_ms":18.467387,"lookup_ms":33.997272,"total_ms":52.464659}]}}},
+    "C03": {"relevant":["eval_handbook.pdf#p2:c1"],"all_hits":[["eval_handbook.pdf#p2:c1",1.0510356426239014],["policy_supplement.pdf#p2:c1",1.1263751983642578],["eval_handbook.pdf#p4:c3",1.44495689868927],["eval_handbook.pdf#p1:c0",1.4947543144226074],["policy_supplement.pdf#p6:c7",1.585766315460205],["policy_supplement.pdf#p6:c6",1.6430811882019043],["eval_handbook.pdf#p3:c2",1.6506896018981934],["policy_supplement.pdf#p3:c2",1.655416488647461],["policy_supplement.pdf#p1:c0",1.6652400493621826],["policy_supplement.pdf#p4:c3",1.6882410049438477],["policy_supplement.pdf#p5:c4",1.6882410049438477],["policy_supplement.pdf#p6:c5",1.6990803480148315]],"top_k":{"1":{"hits":[["eval_handbook.pdf#p2:c1",1.0510356426239014]],"context_chars":318,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":14.221718,"lookup_ms":33.392067,"total_ms":47.613785},{"embedding_ms":14.744814,"lookup_ms":35.081107,"total_ms":49.825921}]},"2":{"hits":[["eval_handbook.pdf#p2:c1",1.0510356426239014],["policy_supplement.pdf#p2:c1",1.1263751983642578]],"context_chars":606,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":15.32907,"lookup_ms":34.303822,"total_ms":49.632892},{"embedding_ms":20.82566,"lookup_ms":35.680257,"total_ms":56.505917}]},"4":{"hits":[["eval_handbook.pdf#p2:c1",1.0510356426239014],["policy_supplement.pdf#p2:c1",1.1263751983642578],["eval_handbook.pdf#p4:c3",1.44495689868927],["eval_handbook.pdf#p1:c0",1.4947543144226074]],"context_chars":1273,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":18.943265,"lookup_ms":36.895045,"total_ms":55.83831},{"embedding_ms":14.666198,"lookup_ms":32.359956,"total_ms":47.026154}]},"8":{"hits":[["eval_handbook.pdf#p2:c1",1.0510356426239014],["policy_supplement.pdf#p2:c1",1.1263751983642578],["eval_handbook.pdf#p4:c3",1.44495689868927],["eval_handbook.pdf#p1:c0",1.4947543144226074],["policy_supplement.pdf#p6:c7",1.585766315460205],["policy_supplement.pdf#p6:c6",1.6430811882019043],["eval_handbook.pdf#p3:c2",1.6506896018981934],["policy_supplement.pdf#p3:c2",1.655416488647461]],"context_chars":3407,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.125,"recall":1.0},"latency_trials":[{"embedding_ms":15.977743,"lookup_ms":38.216951,"total_ms":54.194694},{"embedding_ms":15.889349,"lookup_ms":32.029347,"total_ms":47.918696}]}}},
+    "C04": {"relevant":["eval_handbook.pdf#p2:c1","policy_supplement.pdf#p3:c2"],"all_hits":[["policy_supplement.pdf#p3:c2",0.757021963596344],["eval_handbook.pdf#p2:c1",1.1987422704696655],["eval_handbook.pdf#p3:c2",1.650815725326538],["policy_supplement.pdf#p6:c7",1.6787755489349365],["policy_supplement.pdf#p6:c6",1.6879489421844482],["policy_supplement.pdf#p4:c3",1.7080442905426025],["policy_supplement.pdf#p5:c4",1.7080442905426025],["policy_supplement.pdf#p6:c5",1.7332435846328735],["policy_supplement.pdf#p2:c1",1.7378039360046387],["eval_handbook.pdf#p4:c3",1.8684419393539429],["policy_supplement.pdf#p1:c0",1.9097696542739868],["eval_handbook.pdf#p1:c0",1.932779312133789]],"top_k":{"1":{"hits":[["policy_supplement.pdf#p3:c2",0.757021963596344]],"context_chars":221,"exact_duplicates":0,"missing_relevant":["eval_handbook.pdf#p2:c1"],"quality":{"all_relevant":0.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":0.5},"latency_trials":[{"embedding_ms":19.917977,"lookup_ms":30.889934,"total_ms":50.807911},{"embedding_ms":19.913442,"lookup_ms":32.590357,"total_ms":52.503799}]},"2":{"hits":[["policy_supplement.pdf#p3:c2",0.757021963596344],["eval_handbook.pdf#p2:c1",1.1987422704696655]],"context_chars":541,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":17.599513,"lookup_ms":28.628431,"total_ms":46.227944},{"embedding_ms":17.039532,"lookup_ms":31.049411,"total_ms":48.088943}]},"4":{"hits":[["policy_supplement.pdf#p3:c2",0.757021963596344],["eval_handbook.pdf#p2:c1",1.1987422704696655],["eval_handbook.pdf#p3:c2",1.650815725326538],["policy_supplement.pdf#p6:c7",1.6787755489349365]],"context_chars":1442,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":17.337355,"lookup_ms":31.421175,"total_ms":48.75853},{"embedding_ms":14.035355,"lookup_ms":32.176891,"total_ms":46.212246}]},"8":{"hits":[["policy_supplement.pdf#p3:c2",0.757021963596344],["eval_handbook.pdf#p2:c1",1.1987422704696655],["eval_handbook.pdf#p3:c2",1.650815725326538],["policy_supplement.pdf#p6:c7",1.6787755489349365],["policy_supplement.pdf#p6:c6",1.6879489421844482],["policy_supplement.pdf#p4:c3",1.7080442905426025],["policy_supplement.pdf#p5:c4",1.7080442905426025],["policy_supplement.pdf#p6:c5",1.7332435846328735]],"context_chars":3920,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":21.789158,"lookup_ms":29.402834,"total_ms":51.191992},{"embedding_ms":19.034794,"lookup_ms":32.703866,"total_ms":51.73866}]}}},
+    "C05": {"relevant":["eval_handbook.pdf#p2:c1","policy_supplement.pdf#p3:c2"],"all_hits":[["policy_supplement.pdf#p3:c2",1.0377285480499268],["eval_handbook.pdf#p2:c1",1.1253899335861206],["eval_handbook.pdf#p4:c3",1.743544578552246],["policy_supplement.pdf#p2:c1",1.7610749006271362],["eval_handbook.pdf#p3:c2",1.8639858961105347],["policy_supplement.pdf#p6:c7",1.9437849521636963],["policy_supplement.pdf#p4:c3",1.9608241319656372],["policy_supplement.pdf#p5:c4",1.9608241319656372],["policy_supplement.pdf#p6:c6",1.9720773696899414],["policy_supplement.pdf#p6:c5",1.9783233404159546],["eval_handbook.pdf#p1:c0",2.0172643661499023],["policy_supplement.pdf#p1:c0",2.017364978790283]],"top_k":{"1":{"hits":[["policy_supplement.pdf#p3:c2",1.0377285480499268]],"context_chars":221,"exact_duplicates":0,"missing_relevant":["eval_handbook.pdf#p2:c1"],"quality":{"all_relevant":0.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":0.5},"latency_trials":[{"embedding_ms":17.388626,"lookup_ms":30.204086,"total_ms":47.592712},{"embedding_ms":19.779101,"lookup_ms":46.183899,"total_ms":65.963}]},"2":{"hits":[["policy_supplement.pdf#p3:c2",1.0377285480499268],["eval_handbook.pdf#p2:c1",1.1253899335861206]],"context_chars":541,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":15.860447,"lookup_ms":29.61854,"total_ms":45.478987},{"embedding_ms":23.428535,"lookup_ms":48.838205,"total_ms":72.26674}]},"4":{"hits":[["policy_supplement.pdf#p3:c2",1.0377285480499268],["eval_handbook.pdf#p2:c1",1.1253899335861206],["eval_handbook.pdf#p4:c3",1.743544578552246],["policy_supplement.pdf#p2:c1",1.7610749006271362]],"context_chars":1161,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":23.038059,"lookup_ms":38.694815,"total_ms":61.732874},{"embedding_ms":29.189944,"lookup_ms":52.676508,"total_ms":81.866452}]},"8":{"hits":[["policy_supplement.pdf#p3:c2",1.0377285480499268],["eval_handbook.pdf#p2:c1",1.1253899335861206],["eval_handbook.pdf#p4:c3",1.743544578552246],["policy_supplement.pdf#p2:c1",1.7610749006271362],["eval_handbook.pdf#p3:c2",1.8639858961105347],["policy_supplement.pdf#p6:c7",1.9437849521636963],["policy_supplement.pdf#p4:c3",1.9608241319656372],["policy_supplement.pdf#p5:c4",1.9608241319656372]],"context_chars":2516,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":19.27703,"lookup_ms":45.489819,"total_ms":64.766849},{"embedding_ms":20.244794,"lookup_ms":42.172377,"total_ms":62.417171}]}}},
+    "C06": {"relevant":["eval_handbook.pdf#p3:c2"],"all_hits":[["eval_handbook.pdf#p3:c2",0.6784664392471313],["eval_handbook.pdf#p4:c3",1.52457857131958],["policy_supplement.pdf#p2:c1",1.5996302366256714],["policy_supplement.pdf#p1:c0",1.6475355625152588],["eval_handbook.pdf#p2:c1",1.6978808641433716],["eval_handbook.pdf#p1:c0",1.8144495487213135],["policy_supplement.pdf#p3:c2",1.8496400117874146],["policy_supplement.pdf#p4:c3",1.8589929342269897],["policy_supplement.pdf#p5:c4",1.8589929342269897],["policy_supplement.pdf#p6:c7",2.0070765018463135],["policy_supplement.pdf#p6:c5",2.008704900741577],["policy_supplement.pdf#p6:c6",2.028564929962158]],"top_k":{"1":{"hits":[["eval_handbook.pdf#p3:c2",0.6784664392471313]],"context_chars":342,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":20.944929,"lookup_ms":43.371649,"total_ms":64.316578},{"embedding_ms":21.113702,"lookup_ms":44.127442,"total_ms":65.241144}]},"2":{"hits":[["eval_handbook.pdf#p3:c2",0.6784664392471313],["eval_handbook.pdf#p4:c3",1.52457857131958]],"context_chars":674,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":19.773365,"lookup_ms":39.698416,"total_ms":59.471781},{"embedding_ms":18.315847,"lookup_ms":43.386718,"total_ms":61.702565}]},"4":{"hits":[["eval_handbook.pdf#p3:c2",0.6784664392471313],["eval_handbook.pdf#p4:c3",1.52457857131958],["policy_supplement.pdf#p2:c1",1.5996302366256714],["policy_supplement.pdf#p1:c0",1.6475355625152588]],"context_chars":1190,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":17.747058,"lookup_ms":40.297909,"total_ms":58.044967},{"embedding_ms":18.488433,"lookup_ms":42.479226,"total_ms":60.967659}]},"8":{"hits":[["eval_handbook.pdf#p3:c2",0.6784664392471313],["eval_handbook.pdf#p4:c3",1.52457857131958],["policy_supplement.pdf#p2:c1",1.5996302366256714],["policy_supplement.pdf#p1:c0",1.6475355625152588],["eval_handbook.pdf#p2:c1",1.6978808641433716],["eval_handbook.pdf#p1:c0",1.8144495487213135],["policy_supplement.pdf#p3:c2",1.8496400117874146],["policy_supplement.pdf#p4:c3",1.8589929342269897]],"context_chars":2295,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.125,"recall":1.0},"latency_trials":[{"embedding_ms":15.53605,"lookup_ms":38.909202,"total_ms":54.445252},{"embedding_ms":17.649714,"lookup_ms":50.088631,"total_ms":67.738345}]}}},
+    "C07": {"relevant":[],"all_hits":[["eval_handbook.pdf#p1:c0",1.1047873497009277],["eval_handbook.pdf#p3:c2",1.3716485500335693],["eval_handbook.pdf#p4:c3",1.4725812673568726],["eval_handbook.pdf#p2:c1",1.6253721714019775],["policy_supplement.pdf#p6:c6",1.6574373245239258],["policy_supplement.pdf#p6:c7",1.6618679761886597],["policy_supplement.pdf#p4:c3",1.6927396059036255],["policy_supplement.pdf#p5:c4",1.6927396059036255],["policy_supplement.pdf#p1:c0",1.7479263544082642],["policy_supplement.pdf#p6:c5",1.786305546760559],["policy_supplement.pdf#p3:c2",1.8720895051956177],["policy_supplement.pdf#p2:c1",1.8880436420440674]],"top_k":{"1":{"hits":[["eval_handbook.pdf#p1:c0",1.1047873497009277]],"context_chars":333,"exact_duplicates":0,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":33.59554,"lookup_ms":55.281883,"total_ms":88.877423},{"embedding_ms":24.506654,"lookup_ms":46.39235,"total_ms":70.899004}]},"2":{"hits":[["eval_handbook.pdf#p1:c0",1.1047873497009277],["eval_handbook.pdf#p3:c2",1.3716485500335693]],"context_chars":677,"exact_duplicates":0,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":33.846642,"lookup_ms":51.564953,"total_ms":85.411595},{"embedding_ms":27.740805,"lookup_ms":47.698259,"total_ms":75.439064}]},"4":{"hits":[["eval_handbook.pdf#p1:c0",1.1047873497009277],["eval_handbook.pdf#p3:c2",1.3716485500335693],["eval_handbook.pdf#p4:c3",1.4725812673568726],["eval_handbook.pdf#p2:c1",1.6253721714019775]],"context_chars":1329,"exact_duplicates":0,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":40.126735,"lookup_ms":50.886799,"total_ms":91.013534},{"embedding_ms":25.803791,"lookup_ms":42.281734,"total_ms":68.085525}]},"8":{"hits":[["eval_handbook.pdf#p1:c0",1.1047873497009277],["eval_handbook.pdf#p3:c2",1.3716485500335693],["eval_handbook.pdf#p4:c3",1.4725812673568726],["eval_handbook.pdf#p2:c1",1.6253721714019775],["policy_supplement.pdf#p6:c6",1.6574373245239258],["policy_supplement.pdf#p6:c7",1.6618679761886597],["policy_supplement.pdf#p4:c3",1.6927396059036255],["policy_supplement.pdf#p5:c4",1.6927396059036255]],"context_chars":3350,"exact_duplicates":1,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":24.0442,"lookup_ms":49.284195,"total_ms":73.328395},{"embedding_ms":28.468341,"lookup_ms":59.642184,"total_ms":88.110525}]}}},
+    "H01": {"relevant":["eval_handbook.pdf#p2:c1"],"all_hits":[["eval_handbook.pdf#p2:c1",0.6621838212013245],["eval_handbook.pdf#p4:c3",1.3379402160644531],["eval_handbook.pdf#p1:c0",1.5040912628173828],["policy_supplement.pdf#p2:c1",1.5551190376281738],["eval_handbook.pdf#p3:c2",1.559897541999817],["policy_supplement.pdf#p1:c0",1.5776665210723877],["policy_supplement.pdf#p4:c3",1.5854122638702393],["policy_supplement.pdf#p5:c4",1.5854122638702393],["policy_supplement.pdf#p6:c7",1.8059722185134888],["policy_supplement.pdf#p3:c2",1.8086364269256592],["policy_supplement.pdf#p6:c6",1.837461233139038],["policy_supplement.pdf#p6:c5",1.8723695278167725]],"top_k":{"1":{"hits":[["eval_handbook.pdf#p2:c1",0.6621838212013245]],"context_chars":318,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":27.552995,"lookup_ms":43.782853,"total_ms":71.335848},{"embedding_ms":39.416492,"lookup_ms":50.011038,"total_ms":89.42753}]},"2":{"hits":[["eval_handbook.pdf#p2:c1",0.6621838212013245],["eval_handbook.pdf#p4:c3",1.3379402160644531]],"context_chars":650,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":30.027121,"lookup_ms":66.606262,"total_ms":96.633383},{"embedding_ms":19.62026,"lookup_ms":35.354039,"total_ms":54.974299}]},"4":{"hits":[["eval_handbook.pdf#p2:c1",0.6621838212013245],["eval_handbook.pdf#p4:c3",1.3379402160644531],["eval_handbook.pdf#p1:c0",1.5040912628173828],["policy_supplement.pdf#p2:c1",1.5551190376281738]],"context_chars":1273,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":32.953383,"lookup_ms":40.642223,"total_ms":73.595606},{"embedding_ms":22.568865,"lookup_ms":37.269154,"total_ms":59.838019}]},"8":{"hits":[["eval_handbook.pdf#p2:c1",0.6621838212013245],["eval_handbook.pdf#p4:c3",1.3379402160644531],["eval_handbook.pdf#p1:c0",1.5040912628173828],["policy_supplement.pdf#p2:c1",1.5551190376281738],["eval_handbook.pdf#p3:c2",1.559897541999817],["policy_supplement.pdf#p1:c0",1.5776665210723877],["policy_supplement.pdf#p4:c3",1.5854122638702393],["policy_supplement.pdf#p5:c4",1.5854122638702393]],"context_chars":2299,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.125,"recall":1.0},"latency_trials":[{"embedding_ms":23.273484,"lookup_ms":50.915426,"total_ms":74.18891},{"embedding_ms":16.544461,"lookup_ms":34.672567,"total_ms":51.217028}]}}},
+    "H02": {"relevant":["eval_handbook.pdf#p2:c1"],"all_hits":[["eval_handbook.pdf#p2:c1",0.7567441463470459],["eval_handbook.pdf#p4:c3",1.183469533920288],["policy_supplement.pdf#p2:c1",1.287132978439331],["eval_handbook.pdf#p1:c0",1.3924157619476318],["policy_supplement.pdf#p4:c3",1.3950084447860718],["policy_supplement.pdf#p5:c4",1.3950084447860718],["eval_handbook.pdf#p3:c2",1.5468084812164307],["policy_supplement.pdf#p1:c0",1.596003770828247],["policy_supplement.pdf#p6:c7",1.7596791982650757],["policy_supplement.pdf#p6:c6",1.8141988515853882],["policy_supplement.pdf#p3:c2",1.8197944164276123],["policy_supplement.pdf#p6:c5",1.8527649641036987]],"top_k":{"1":{"hits":[["eval_handbook.pdf#p2:c1",0.7567441463470459]],"context_chars":318,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":19.400557,"lookup_ms":27.837781,"total_ms":47.238338},{"embedding_ms":30.391947,"lookup_ms":52.835478,"total_ms":83.227425}]},"2":{"hits":[["eval_handbook.pdf#p2:c1",0.7567441463470459],["eval_handbook.pdf#p4:c3",1.183469533920288]],"context_chars":650,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":13.391023,"lookup_ms":31.228276,"total_ms":44.619299},{"embedding_ms":28.910946,"lookup_ms":52.595736,"total_ms":81.506682}]},"4":{"hits":[["eval_handbook.pdf#p2:c1",0.7567441463470459],["eval_handbook.pdf#p4:c3",1.183469533920288],["policy_supplement.pdf#p2:c1",1.287132978439331],["eval_handbook.pdf#p1:c0",1.3924157619476318]],"context_chars":1273,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":16.792584,"lookup_ms":33.40704,"total_ms":50.199624},{"embedding_ms":27.305686,"lookup_ms":55.235842,"total_ms":82.541528}]},"8":{"hits":[["eval_handbook.pdf#p2:c1",0.7567441463470459],["eval_handbook.pdf#p4:c3",1.183469533920288],["policy_supplement.pdf#p2:c1",1.287132978439331],["eval_handbook.pdf#p1:c0",1.3924157619476318],["policy_supplement.pdf#p4:c3",1.3950084447860718],["policy_supplement.pdf#p5:c4",1.3950084447860718],["eval_handbook.pdf#p3:c2",1.5468084812164307],["policy_supplement.pdf#p1:c0",1.596003770828247]],"context_chars":2299,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.125,"recall":1.0},"latency_trials":[{"embedding_ms":14.081565,"lookup_ms":41.453934,"total_ms":55.535499},{"embedding_ms":39.474901,"lookup_ms":58.22949,"total_ms":97.704391}]}}},
+    "H03": {"relevant":[],"all_hits":[["eval_handbook.pdf#p2:c1",0.836955189704895],["eval_handbook.pdf#p3:c2",1.0288509130477905],["eval_handbook.pdf#p4:c3",1.0332156419754028],["eval_handbook.pdf#p1:c0",1.0591870546340942],["policy_supplement.pdf#p2:c1",1.3410841226577759],["policy_supplement.pdf#p4:c3",1.5132222175598145],["policy_supplement.pdf#p5:c4",1.5132222175598145],["policy_supplement.pdf#p1:c0",1.5986359119415283],["policy_supplement.pdf#p6:c6",1.6781667470932007],["policy_supplement.pdf#p6:c7",1.6784679889678955],["policy_supplement.pdf#p3:c2",1.7612812519073486],["policy_supplement.pdf#p6:c5",1.768816351890564]],"top_k":{"1":{"hits":[["eval_handbook.pdf#p2:c1",0.836955189704895]],"context_chars":318,"exact_duplicates":0,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":13.576015,"lookup_ms":36.474722,"total_ms":50.050737},{"embedding_ms":12.553881,"lookup_ms":31.63665,"total_ms":44.190531}]},"2":{"hits":[["eval_handbook.pdf#p2:c1",0.836955189704895],["eval_handbook.pdf#p3:c2",1.0288509130477905]],"context_chars":662,"exact_duplicates":0,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":28.385173,"lookup_ms":45.591975,"total_ms":73.977148},{"embedding_ms":13.918282,"lookup_ms":37.258254,"total_ms":51.176536}]},"4":{"hits":[["eval_handbook.pdf#p2:c1",0.836955189704895],["eval_handbook.pdf#p3:c2",1.0288509130477905],["eval_handbook.pdf#p4:c3",1.0332156419754028],["eval_handbook.pdf#p1:c0",1.0591870546340942]],"context_chars":1329,"exact_duplicates":0,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":19.064741,"lookup_ms":42.300997,"total_ms":61.365738},{"embedding_ms":14.366344,"lookup_ms":38.185382,"total_ms":52.551726}]},"8":{"hits":[["eval_handbook.pdf#p2:c1",0.836955189704895],["eval_handbook.pdf#p3:c2",1.0288509130477905],["eval_handbook.pdf#p4:c3",1.0332156419754028],["eval_handbook.pdf#p1:c0",1.0591870546340942],["policy_supplement.pdf#p2:c1",1.3410841226577759],["policy_supplement.pdf#p4:c3",1.5132222175598145],["policy_supplement.pdf#p5:c4",1.5132222175598145],["policy_supplement.pdf#p1:c0",1.5986359119415283]],"context_chars":2299,"exact_duplicates":1,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":15.054977,"lookup_ms":35.531872,"total_ms":50.586849},{"embedding_ms":13.048454,"lookup_ms":30.924261,"total_ms":43.972715}]}}},
+    "H04": {"relevant":["eval_handbook.pdf#p3:c2"],"all_hits":[["eval_handbook.pdf#p3:c2",1.0189270973205566],["policy_supplement.pdf#p2:c1",1.5989137887954712],["eval_handbook.pdf#p4:c3",1.6001518964767456],["eval_handbook.pdf#p2:c1",1.633338451385498],["eval_handbook.pdf#p1:c0",1.7238892316818237],["policy_supplement.pdf#p6:c7",1.8809586763381958],["policy_supplement.pdf#p6:c6",1.8972363471984863],["policy_supplement.pdf#p3:c2",1.902397632598877],["policy_supplement.pdf#p1:c0",1.931760311126709],["policy_supplement.pdf#p4:c3",1.959371566772461],["policy_supplement.pdf#p5:c4",1.959371566772461],["policy_supplement.pdf#p6:c5",1.9650574922561646]],"top_k":{"1":{"hits":[["eval_handbook.pdf#p3:c2",1.0189270973205566]],"context_chars":342,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":12.937871,"lookup_ms":33.006483,"total_ms":45.944354},{"embedding_ms":17.073702,"lookup_ms":45.120148,"total_ms":62.19385}]},"2":{"hits":[["eval_handbook.pdf#p3:c2",1.0189270973205566],["policy_supplement.pdf#p2:c1",1.5989137887954712]],"context_chars":630,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":13.901305,"lookup_ms":29.487764,"total_ms":43.389069},{"embedding_ms":19.329451,"lookup_ms":39.186197,"total_ms":58.515648}]},"4":{"hits":[["eval_handbook.pdf#p3:c2",1.0189270973205566],["policy_supplement.pdf#p2:c1",1.5989137887954712],["eval_handbook.pdf#p4:c3",1.6001518964767456],["eval_handbook.pdf#p2:c1",1.633338451385498]],"context_chars":1282,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":16.47301,"lookup_ms":32.405643,"total_ms":48.878653},{"embedding_ms":19.586347,"lookup_ms":43.96437,"total_ms":63.550717}]},"8":{"hits":[["eval_handbook.pdf#p3:c2",1.0189270973205566],["policy_supplement.pdf#p2:c1",1.5989137887954712],["eval_handbook.pdf#p4:c3",1.6001518964767456],["eval_handbook.pdf#p2:c1",1.633338451385498],["eval_handbook.pdf#p1:c0",1.7238892316818237],["policy_supplement.pdf#p6:c7",1.8809586763381958],["policy_supplement.pdf#p6:c6",1.8972363471984863],["policy_supplement.pdf#p3:c2",1.902397632598877]],"context_chars":3407,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.125,"recall":1.0},"latency_trials":[{"embedding_ms":11.766272,"lookup_ms":30.974561,"total_ms":42.740833},{"embedding_ms":12.403645,"lookup_ms":46.454299,"total_ms":58.857944}]}}},
+    "H05": {"relevant":["eval_handbook.pdf#p3:c2"],"all_hits":[["eval_handbook.pdf#p3:c2",1.0835585594177246],["eval_handbook.pdf#p4:c3",1.3534502983093262],["policy_supplement.pdf#p2:c1",1.3600538969039917],["eval_handbook.pdf#p1:c0",1.5244464874267578],["eval_handbook.pdf#p2:c1",1.5638725757598877],["policy_supplement.pdf#p1:c0",1.5644216537475586],["policy_supplement.pdf#p4:c3",1.6531624794006348],["policy_supplement.pdf#p5:c4",1.6531624794006348],["policy_supplement.pdf#p6:c7",1.6911115646362305],["policy_supplement.pdf#p6:c6",1.7919639348983765],["policy_supplement.pdf#p6:c5",1.8253458738327026],["policy_supplement.pdf#p3:c2",1.9379303455352783]],"top_k":{"1":{"hits":[["eval_handbook.pdf#p3:c2",1.0835585594177246]],"context_chars":342,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":25.105188,"lookup_ms":49.66835,"total_ms":74.773538},{"embedding_ms":31.244387,"lookup_ms":60.354806,"total_ms":91.599193}]},"2":{"hits":[["eval_handbook.pdf#p3:c2",1.0835585594177246],["eval_handbook.pdf#p4:c3",1.3534502983093262]],"context_chars":674,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":46.037857,"lookup_ms":45.987638,"total_ms":92.025495},{"embedding_ms":53.608686,"lookup_ms":86.848646,"total_ms":140.457332}]},"4":{"hits":[["eval_handbook.pdf#p3:c2",1.0835585594177246],["eval_handbook.pdf#p4:c3",1.3534502983093262],["policy_supplement.pdf#p2:c1",1.3600538969039917],["eval_handbook.pdf#p1:c0",1.5244464874267578]],"context_chars":1297,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":16.708856,"lookup_ms":45.916477,"total_ms":62.625333},{"embedding_ms":40.363847,"lookup_ms":57.801239,"total_ms":98.165086}]},"8":{"hits":[["eval_handbook.pdf#p3:c2",1.0835585594177246],["eval_handbook.pdf#p4:c3",1.3534502983093262],["policy_supplement.pdf#p2:c1",1.3600538969039917],["eval_handbook.pdf#p1:c0",1.5244464874267578],["eval_handbook.pdf#p2:c1",1.5638725757598877],["policy_supplement.pdf#p1:c0",1.5644216537475586],["policy_supplement.pdf#p4:c3",1.6531624794006348],["policy_supplement.pdf#p5:c4",1.6531624794006348]],"context_chars":2299,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.125,"recall":1.0},"latency_trials":[{"embedding_ms":34.537435,"lookup_ms":52.044154,"total_ms":86.581589},{"embedding_ms":28.193276,"lookup_ms":54.341984,"total_ms":82.53526}]}}},
+    "H06": {"relevant":[],"all_hits":[["eval_handbook.pdf#p3:c2",0.8571031093597412],["eval_handbook.pdf#p1:c0",1.072074294090271],["eval_handbook.pdf#p4:c3",1.115893840789795],["eval_handbook.pdf#p2:c1",1.17518949508667],["policy_supplement.pdf#p1:c0",1.5840473175048828],["policy_supplement.pdf#p2:c1",1.6184343099594116],["policy_supplement.pdf#p4:c3",1.6184978485107422],["policy_supplement.pdf#p5:c4",1.6184978485107422],["policy_supplement.pdf#p6:c6",1.7239112854003906],["policy_supplement.pdf#p6:c7",1.7592120170593262],["policy_supplement.pdf#p3:c2",1.773818850517273],["policy_supplement.pdf#p6:c5",1.781951904296875]],"top_k":{"1":{"hits":[["eval_handbook.pdf#p3:c2",0.8571031093597412]],"context_chars":342,"exact_duplicates":0,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":28.88998,"lookup_ms":61.259202,"total_ms":90.149182},{"embedding_ms":22.173435,"lookup_ms":53.967631,"total_ms":76.141066}]},"2":{"hits":[["eval_handbook.pdf#p3:c2",0.8571031093597412],["eval_handbook.pdf#p1:c0",1.072074294090271]],"context_chars":677,"exact_duplicates":0,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":29.505048,"lookup_ms":59.081496,"total_ms":88.586544},{"embedding_ms":40.555001,"lookup_ms":61.468154,"total_ms":102.023155}]},"4":{"hits":[["eval_handbook.pdf#p3:c2",0.8571031093597412],["eval_handbook.pdf#p1:c0",1.072074294090271],["eval_handbook.pdf#p4:c3",1.115893840789795],["eval_handbook.pdf#p2:c1",1.17518949508667]],"context_chars":1329,"exact_duplicates":0,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":29.033243,"lookup_ms":56.665602,"total_ms":85.698845},{"embedding_ms":25.719624,"lookup_ms":57.224171,"total_ms":82.943795}]},"8":{"hits":[["eval_handbook.pdf#p3:c2",0.8571031093597412],["eval_handbook.pdf#p1:c0",1.072074294090271],["eval_handbook.pdf#p4:c3",1.115893840789795],["eval_handbook.pdf#p2:c1",1.17518949508667],["policy_supplement.pdf#p1:c0",1.5840473175048828],["policy_supplement.pdf#p2:c1",1.6184343099594116],["policy_supplement.pdf#p4:c3",1.6184978485107422],["policy_supplement.pdf#p5:c4",1.6184978485107422]],"context_chars":2299,"exact_duplicates":1,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":60.048979,"lookup_ms":70.940415,"total_ms":130.989394},{"embedding_ms":24.816158,"lookup_ms":50.809632,"total_ms":75.62579}]}}},
+    "H07": {"relevant":["eval_handbook.pdf#p4:c3"],"all_hits":[["eval_handbook.pdf#p4:c3",1.1165190935134888],["eval_handbook.pdf#p2:c1",1.4655977487564087],["policy_supplement.pdf#p4:c3",1.5884037017822266],["policy_supplement.pdf#p5:c4",1.5884037017822266],["policy_supplement.pdf#p2:c1",1.640425443649292],["eval_handbook.pdf#p3:c2",1.6482582092285156],["policy_supplement.pdf#p6:c7",1.654861330986023],["eval_handbook.pdf#p1:c0",1.6876729726791382],["policy_supplement.pdf#p6:c6",1.762086272239685],["policy_supplement.pdf#p1:c0",1.7850631475448608],["policy_supplement.pdf#p6:c5",1.828579068183899],["policy_supplement.pdf#p3:c2",2.041764974594116]],"top_k":{"1":{"hits":[["eval_handbook.pdf#p4:c3",1.1165190935134888]],"context_chars":330,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":30.681275,"lookup_ms":74.251129,"total_ms":104.932404},{"embedding_ms":113.172351,"lookup_ms":82.687222,"total_ms":195.859573}]},"2":{"hits":[["eval_handbook.pdf#p4:c3",1.1165190935134888],["eval_handbook.pdf#p2:c1",1.4655977487564087]],"context_chars":650,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":29.169299,"lookup_ms":55.634586,"total_ms":84.803885},{"embedding_ms":44.177395,"lookup_ms":74.290397,"total_ms":118.467792}]},"4":{"hits":[["eval_handbook.pdf#p4:c3",1.1165190935134888],["eval_handbook.pdf#p2:c1",1.4655977487564087],["policy_supplement.pdf#p4:c3",1.5884037017822266],["policy_supplement.pdf#p5:c4",1.5884037017822266]],"context_chars":1104,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":30.188531,"lookup_ms":57.029189,"total_ms":87.21772},{"embedding_ms":106.993096,"lookup_ms":63.099346,"total_ms":170.092442}]},"8":{"hits":[["eval_handbook.pdf#p4:c3",1.1165190935134888],["eval_handbook.pdf#p2:c1",1.4655977487564087],["policy_supplement.pdf#p4:c3",1.5884037017822266],["policy_supplement.pdf#p5:c4",1.5884037017822266],["policy_supplement.pdf#p2:c1",1.640425443649292],["eval_handbook.pdf#p3:c2",1.6482582092285156],["policy_supplement.pdf#p6:c7",1.654861330986023],["eval_handbook.pdf#p1:c0",1.6876729726791382]],"context_chars":2628,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.125,"recall":1.0},"latency_trials":[{"embedding_ms":23.722995,"lookup_ms":60.850296,"total_ms":84.573291},{"embedding_ms":304.155059,"lookup_ms":78.725482,"total_ms":382.880541}]}}},
+    "H08": {"relevant":[],"all_hits":[["eval_handbook.pdf#p4:c3",1.3098011016845703],["eval_handbook.pdf#p2:c1",1.559129238128662],["eval_handbook.pdf#p1:c0",1.601786494255066],["policy_supplement.pdf#p6:c7",1.638759732246399],["policy_supplement.pdf#p4:c3",1.6461975574493408],["policy_supplement.pdf#p5:c4",1.6461975574493408],["policy_supplement.pdf#p2:c1",1.6894501447677612],["eval_handbook.pdf#p3:c2",1.695661187171936],["policy_supplement.pdf#p6:c6",1.7360392808914185],["policy_supplement.pdf#p1:c0",1.7476657629013062],["policy_supplement.pdf#p6:c5",1.8015056848526],["policy_supplement.pdf#p3:c2",2.0788440704345703]],"top_k":{"1":{"hits":[["eval_handbook.pdf#p4:c3",1.3098011016845703]],"context_chars":330,"exact_duplicates":0,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":28.869062,"lookup_ms":56.606543,"total_ms":85.475605},{"embedding_ms":24.747603,"lookup_ms":61.27647,"total_ms":86.024073}]},"2":{"hits":[["eval_handbook.pdf#p4:c3",1.3098011016845703],["eval_handbook.pdf#p2:c1",1.559129238128662]],"context_chars":650,"exact_duplicates":0,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":24.813776,"lookup_ms":50.550112,"total_ms":75.363888},{"embedding_ms":24.805637,"lookup_ms":58.739494,"total_ms":83.545131}]},"4":{"hits":[["eval_handbook.pdf#p4:c3",1.3098011016845703],["eval_handbook.pdf#p2:c1",1.559129238128662],["eval_handbook.pdf#p1:c0",1.601786494255066],["policy_supplement.pdf#p6:c7",1.638759732246399]],"context_chars":1542,"exact_duplicates":0,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":46.52859,"lookup_ms":69.539687,"total_ms":116.068277},{"embedding_ms":25.873029,"lookup_ms":56.443824,"total_ms":82.316853}]},"8":{"hits":[["eval_handbook.pdf#p4:c3",1.3098011016845703],["eval_handbook.pdf#p2:c1",1.559129238128662],["eval_handbook.pdf#p1:c0",1.601786494255066],["policy_supplement.pdf#p6:c7",1.638759732246399],["policy_supplement.pdf#p4:c3",1.6461975574493408],["policy_supplement.pdf#p5:c4",1.6461975574493408],["policy_supplement.pdf#p2:c1",1.6894501447677612],["eval_handbook.pdf#p3:c2",1.695661187171936]],"context_chars":2628,"exact_duplicates":1,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":38.257986,"lookup_ms":77.364797,"total_ms":115.622783},{"embedding_ms":20.930318,"lookup_ms":61.169042,"total_ms":82.09936}]}}},
+    "H09": {"relevant":["eval_handbook.pdf#p1:c0","eval_handbook.pdf#p4:c3"],"all_hits":[["eval_handbook.pdf#p1:c0",1.1916568279266357],["eval_handbook.pdf#p4:c3",1.28214693069458],["eval_handbook.pdf#p2:c1",1.296423316001892],["policy_supplement.pdf#p2:c1",1.4405745267868042],["policy_supplement.pdf#p1:c0",1.4980473518371582],["policy_supplement.pdf#p4:c3",1.5810712575912476],["policy_supplement.pdf#p5:c4",1.5810712575912476],["eval_handbook.pdf#p3:c2",1.696681022644043],["policy_supplement.pdf#p6:c7",1.844376564025879],["policy_supplement.pdf#p6:c6",1.8638381958007812],["policy_supplement.pdf#p6:c5",1.9047067165374756],["policy_supplement.pdf#p3:c2",1.933503270149231]],"top_k":{"1":{"hits":[["eval_handbook.pdf#p1:c0",1.1916568279266357]],"context_chars":333,"exact_duplicates":0,"missing_relevant":["eval_handbook.pdf#p4:c3"],"quality":{"all_relevant":0.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":0.5},"latency_trials":[{"embedding_ms":17.882163,"lookup_ms":46.11368,"total_ms":63.995843},{"embedding_ms":29.157499,"lookup_ms":58.056625,"total_ms":87.214124}]},"2":{"hits":[["eval_handbook.pdf#p1:c0",1.1916568279266357],["eval_handbook.pdf#p4:c3",1.28214693069458]],"context_chars":665,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":21.855127,"lookup_ms":50.660852,"total_ms":72.515979},{"embedding_ms":23.359847,"lookup_ms":54.237518,"total_ms":77.597365}]},"4":{"hits":[["eval_handbook.pdf#p1:c0",1.1916568279266357],["eval_handbook.pdf#p4:c3",1.28214693069458],["eval_handbook.pdf#p2:c1",1.296423316001892],["policy_supplement.pdf#p2:c1",1.4405745267868042]],"context_chars":1273,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":24.256834,"lookup_ms":54.857323,"total_ms":79.114157},{"embedding_ms":21.790223,"lookup_ms":52.692103,"total_ms":74.482326}]},"8":{"hits":[["eval_handbook.pdf#p1:c0",1.1916568279266357],["eval_handbook.pdf#p4:c3",1.28214693069458],["eval_handbook.pdf#p2:c1",1.296423316001892],["policy_supplement.pdf#p2:c1",1.4405745267868042],["policy_supplement.pdf#p1:c0",1.4980473518371582],["policy_supplement.pdf#p4:c3",1.5810712575912476],["policy_supplement.pdf#p5:c4",1.5810712575912476],["eval_handbook.pdf#p3:c2",1.696681022644043]],"context_chars":2299,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":20.267636,"lookup_ms":49.791114,"total_ms":70.05875},{"embedding_ms":21.083781,"lookup_ms":52.011434,"total_ms":73.095215}]}}},
+    "H10": {"relevant":["eval_handbook.pdf#p4:c3","policy_supplement.pdf#p2:c1"],"all_hits":[["policy_supplement.pdf#p2:c1",0.5844157338142395],["eval_handbook.pdf#p4:c3",0.9401071071624756],["eval_handbook.pdf#p2:c1",1.2786283493041992],["eval_handbook.pdf#p1:c0",1.390645146369934],["eval_handbook.pdf#p3:c2",1.3930965662002563],["policy_supplement.pdf#p1:c0",1.479876160621643],["policy_supplement.pdf#p6:c7",1.4905179738998413],["policy_supplement.pdf#p4:c3",1.533407211303711],["policy_supplement.pdf#p5:c4",1.533407211303711],["policy_supplement.pdf#p6:c6",1.556402325630188],["policy_supplement.pdf#p6:c5",1.5770682096481323],["policy_supplement.pdf#p3:c2",1.8454663753509521]],"top_k":{"1":{"hits":[["policy_supplement.pdf#p2:c1",0.5844157338142395]],"context_chars":286,"exact_duplicates":0,"missing_relevant":["eval_handbook.pdf#p4:c3"],"quality":{"all_relevant":0.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":0.5},"latency_trials":[{"embedding_ms":34.523466,"lookup_ms":58.099182,"total_ms":92.622648},{"embedding_ms":36.799321,"lookup_ms":62.020632,"total_ms":98.819953}]},"2":{"hits":[["policy_supplement.pdf#p2:c1",0.5844157338142395],["eval_handbook.pdf#p4:c3",0.9401071071624756]],"context_chars":618,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":39.545409,"lookup_ms":56.577002,"total_ms":96.122411},{"embedding_ms":37.183499,"lookup_ms":59.9809,"total_ms":97.164399}]},"4":{"hits":[["policy_supplement.pdf#p2:c1",0.5844157338142395],["eval_handbook.pdf#p4:c3",0.9401071071624756],["eval_handbook.pdf#p2:c1",1.2786283493041992],["eval_handbook.pdf#p1:c0",1.390645146369934]],"context_chars":1273,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":31.97924,"lookup_ms":56.410763,"total_ms":88.390003},{"embedding_ms":36.836717,"lookup_ms":67.638844,"total_ms":104.475561}]},"8":{"hits":[["policy_supplement.pdf#p2:c1",0.5844157338142395],["eval_handbook.pdf#p4:c3",0.9401071071624756],["eval_handbook.pdf#p2:c1",1.2786283493041992],["eval_handbook.pdf#p1:c0",1.390645146369934],["eval_handbook.pdf#p3:c2",1.3930965662002563],["policy_supplement.pdf#p1:c0",1.479876160621643],["policy_supplement.pdf#p6:c7",1.4905179738998413],["policy_supplement.pdf#p4:c3",1.533407211303711]],"context_chars":2629,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":36.206649,"lookup_ms":60.738418,"total_ms":96.945067},{"embedding_ms":53.15425,"lookup_ms":63.63472,"total_ms":116.78897}]}}},
+    "H11": {"relevant":["eval_handbook.pdf#p1:c0","policy_supplement.pdf#p1:c0"],"all_hits":[["policy_supplement.pdf#p1:c0",0.7595691680908203],["eval_handbook.pdf#p1:c0",1.3687936067581177],["eval_handbook.pdf#p3:c2",1.440058708190918],["policy_supplement.pdf#p2:c1",1.4765710830688477],["eval_handbook.pdf#p4:c3",1.5110183954238892],["eval_handbook.pdf#p2:c1",1.553917646408081],["policy_supplement.pdf#p6:c7",1.6102336645126343],["policy_supplement.pdf#p4:c3",1.6320544481277466],["policy_supplement.pdf#p5:c4",1.6320544481277466],["policy_supplement.pdf#p6:c6",1.7058117389678955],["policy_supplement.pdf#p6:c5",1.7362544536590576],["policy_supplement.pdf#p3:c2",1.9630982875823975]],"top_k":{"1":{"hits":[["policy_supplement.pdf#p1:c0",0.7595691680908203]],"context_chars":226,"exact_duplicates":0,"missing_relevant":["eval_handbook.pdf#p1:c0"],"quality":{"all_relevant":0.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":0.5},"latency_trials":[{"embedding_ms":29.241929,"lookup_ms":55.950608,"total_ms":85.192537},{"embedding_ms":17.883432,"lookup_ms":41.435045,"total_ms":59.318477}]},"2":{"hits":[["policy_supplement.pdf#p1:c0",0.7595691680908203],["eval_handbook.pdf#p1:c0",1.3687936067581177]],"context_chars":561,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":28.866078,"lookup_ms":55.631002,"total_ms":84.49708},{"embedding_ms":18.675986,"lookup_ms":40.596947,"total_ms":59.272933}]},"4":{"hits":[["policy_supplement.pdf#p1:c0",0.7595691680908203],["eval_handbook.pdf#p1:c0",1.3687936067581177],["eval_handbook.pdf#p3:c2",1.440058708190918],["policy_supplement.pdf#p2:c1",1.4765710830688477]],"context_chars":1193,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":24.25231,"lookup_ms":54.695246,"total_ms":78.947556},{"embedding_ms":33.434961,"lookup_ms":64.439232,"total_ms":97.874193}]},"8":{"hits":[["policy_supplement.pdf#p1:c0",0.7595691680908203],["eval_handbook.pdf#p1:c0",1.3687936067581177],["eval_handbook.pdf#p3:c2",1.440058708190918],["policy_supplement.pdf#p2:c1",1.4765710830688477],["eval_handbook.pdf#p4:c3",1.5110183954238892],["eval_handbook.pdf#p2:c1",1.553917646408081],["policy_supplement.pdf#p6:c7",1.6102336645126343],["policy_supplement.pdf#p4:c3",1.6320544481277466]],"context_chars":2629,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":20.425425,"lookup_ms":47.031326,"total_ms":67.456751},{"embedding_ms":18.583418,"lookup_ms":47.403412,"total_ms":65.98683}]}}},
+    "H12": {"relevant":["policy_supplement.pdf#p2:c1"],"all_hits":[["policy_supplement.pdf#p2:c1",0.996260404586792],["eval_handbook.pdf#p4:c3",1.256620168685913],["eval_handbook.pdf#p2:c1",1.3921679258346558],["eval_handbook.pdf#p1:c0",1.4149501323699951],["eval_handbook.pdf#p3:c2",1.5213799476623535],["policy_supplement.pdf#p1:c0",1.5599374771118164],["policy_supplement.pdf#p4:c3",1.6734626293182373],["policy_supplement.pdf#p5:c4",1.6734626293182373],["policy_supplement.pdf#p6:c7",1.7493858337402344],["policy_supplement.pdf#p3:c2",1.758620262145996],["policy_supplement.pdf#p6:c6",1.8223919868469238],["policy_supplement.pdf#p6:c5",1.8655140399932861]],"top_k":{"1":{"hits":[["policy_supplement.pdf#p2:c1",0.996260404586792]],"context_chars":286,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":20.894552,"lookup_ms":42.4566,"total_ms":63.351152},{"embedding_ms":21.174443,"lookup_ms":48.286683,"total_ms":69.461126}]},"2":{"hits":[["policy_supplement.pdf#p2:c1",0.996260404586792],["eval_handbook.pdf#p4:c3",1.256620168685913]],"context_chars":618,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":20.335253,"lookup_ms":43.822773,"total_ms":64.158026},{"embedding_ms":28.392282,"lookup_ms":52.036681,"total_ms":80.428963}]},"4":{"hits":[["policy_supplement.pdf#p2:c1",0.996260404586792],["eval_handbook.pdf#p4:c3",1.256620168685913],["eval_handbook.pdf#p2:c1",1.3921679258346558],["eval_handbook.pdf#p1:c0",1.4149501323699951]],"context_chars":1273,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":26.556571,"lookup_ms":41.652399,"total_ms":68.20897},{"embedding_ms":24.292066,"lookup_ms":49.324269,"total_ms":73.616335}]},"8":{"hits":[["policy_supplement.pdf#p2:c1",0.996260404586792],["eval_handbook.pdf#p4:c3",1.256620168685913],["eval_handbook.pdf#p2:c1",1.3921679258346558],["eval_handbook.pdf#p1:c0",1.4149501323699951],["eval_handbook.pdf#p3:c2",1.5213799476623535],["policy_supplement.pdf#p1:c0",1.5599374771118164],["policy_supplement.pdf#p4:c3",1.6734626293182373],["policy_supplement.pdf#p5:c4",1.6734626293182373]],"context_chars":2299,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.125,"recall":1.0},"latency_trials":[{"embedding_ms":23.748916,"lookup_ms":44.228395,"total_ms":67.977311},{"embedding_ms":25.247912,"lookup_ms":41.625685,"total_ms":66.873597}]}}},
+    "H13": {"relevant":["policy_supplement.pdf#p4:c3","policy_supplement.pdf#p5:c4"],"all_hits":[["policy_supplement.pdf#p4:c3",1.1739020347595215],["policy_supplement.pdf#p5:c4",1.1739020347595215],["policy_supplement.pdf#p1:c0",1.7632310390472412],["eval_handbook.pdf#p4:c3",1.7992209196090698],["eval_handbook.pdf#p1:c0",1.8410181999206543],["policy_supplement.pdf#p2:c1",1.8735209703445435],["policy_supplement.pdf#p6:c7",1.8757654428482056],["eval_handbook.pdf#p3:c2",1.876827597618103],["policy_supplement.pdf#p6:c5",1.9160746335983276],["policy_supplement.pdf#p6:c6",1.9323302507400513],["eval_handbook.pdf#p2:c1",1.9558566808700562],["policy_supplement.pdf#p3:c2",2.004357099533081]],"top_k":{"1":{"hits":[["policy_supplement.pdf#p5:c4",1.1739020347595215]],"context_chars":225,"exact_duplicates":0,"missing_relevant":["policy_supplement.pdf#p4:c3"],"quality":{"all_relevant":0.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":0.5},"latency_trials":[{"embedding_ms":19.147068,"lookup_ms":43.100942,"total_ms":62.24801},{"embedding_ms":19.673855,"lookup_ms":40.382031,"total_ms":60.055886}]},"2":{"hits":[["policy_supplement.pdf#p4:c3",1.1739020347595215],["policy_supplement.pdf#p5:c4",1.1739020347595215]],"context_chars":452,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":21.025706,"lookup_ms":41.683491,"total_ms":62.709197},{"embedding_ms":18.463186,"lookup_ms":47.020301,"total_ms":65.483487}]},"4":{"hits":[["policy_supplement.pdf#p4:c3",1.1739020347595215],["policy_supplement.pdf#p5:c4",1.1739020347595215],["policy_supplement.pdf#p1:c0",1.7632310390472412],["eval_handbook.pdf#p4:c3",1.7992209196090698]],"context_chars":1012,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":18.419671,"lookup_ms":41.939293,"total_ms":60.358964},{"embedding_ms":17.665516,"lookup_ms":43.403804,"total_ms":61.06932}]},"8":{"hits":[["policy_supplement.pdf#p4:c3",1.1739020347595215],["policy_supplement.pdf#p5:c4",1.1739020347595215],["policy_supplement.pdf#p1:c0",1.7632310390472412],["eval_handbook.pdf#p4:c3",1.7992209196090698],["eval_handbook.pdf#p1:c0",1.8410181999206543],["policy_supplement.pdf#p2:c1",1.8735209703445435],["policy_supplement.pdf#p6:c7",1.8757654428482056],["eval_handbook.pdf#p3:c2",1.876827597618103]],"context_chars":2536,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":23.059822,"lookup_ms":48.376764,"total_ms":71.436586},{"embedding_ms":18.405404,"lookup_ms":45.818808,"total_ms":64.224212}]}}},
+    "H14": {"relevant":["policy_supplement.pdf#p6:c7"],"all_hits":[["policy_supplement.pdf#p6:c7",0.6307902932167053],["policy_supplement.pdf#p6:c6",0.7623833417892456],["policy_supplement.pdf#p6:c5",0.8273380398750305],["policy_supplement.pdf#p2:c1",1.3318333625793457],["eval_handbook.pdf#p2:c1",1.4239434003829956],["eval_handbook.pdf#p4:c3",1.4404470920562744],["eval_handbook.pdf#p1:c0",1.48282790184021],["policy_supplement.pdf#p1:c0",1.5330586433410645],["policy_supplement.pdf#p4:c3",1.5630319118499756],["policy_supplement.pdf#p5:c4",1.5630319118499756],["eval_handbook.pdf#p3:c2",1.631974220275879],["policy_supplement.pdf#p3:c2",1.8752188682556152]],"top_k":{"1":{"hits":[["policy_supplement.pdf#p6:c7",0.6307902932167053]],"context_chars":555,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":19.979647,"lookup_ms":43.318436,"total_ms":63.298083},{"embedding_ms":21.179603,"lookup_ms":43.241569,"total_ms":64.421172}]},"2":{"hits":[["policy_supplement.pdf#p6:c7",0.6307902932167053],["policy_supplement.pdf#p6:c6",0.7623833417892456]],"context_chars":1565,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":16.817225,"lookup_ms":51.719393,"total_ms":68.536618},{"embedding_ms":28.806547,"lookup_ms":52.904157,"total_ms":81.710704}]},"4":{"hits":[["policy_supplement.pdf#p6:c7",0.6307902932167053],["policy_supplement.pdf#p6:c6",0.7623833417892456],["policy_supplement.pdf#p6:c5",0.8273380398750305],["policy_supplement.pdf#p2:c1",1.3318333625793457]],"context_chars":2867,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":22.426531,"lookup_ms":47.073342,"total_ms":69.499873},{"embedding_ms":28.427594,"lookup_ms":48.417569,"total_ms":76.845163}]},"8":{"hits":[["policy_supplement.pdf#p6:c7",0.6307902932167053],["policy_supplement.pdf#p6:c6",0.7623833417892456],["policy_supplement.pdf#p6:c5",0.8273380398750305],["policy_supplement.pdf#p2:c1",1.3318333625793457],["eval_handbook.pdf#p2:c1",1.4239434003829956],["eval_handbook.pdf#p4:c3",1.4404470920562744],["eval_handbook.pdf#p1:c0",1.48282790184021],["policy_supplement.pdf#p1:c0",1.5330586433410645]],"context_chars":4082,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.125,"recall":1.0},"latency_trials":[{"embedding_ms":19.381255,"lookup_ms":59.593221,"total_ms":78.974476},{"embedding_ms":21.096807,"lookup_ms":51.750153,"total_ms":72.84696}]}}},
+    "H15": {"relevant":[],"all_hits":[["policy_supplement.pdf#p4:c3",1.2986012697219849],["policy_supplement.pdf#p5:c4",1.2986012697219849],["eval_handbook.pdf#p1:c0",1.344061017036438],["policy_supplement.pdf#p1:c0",1.3991367816925049],["eval_handbook.pdf#p4:c3",1.638878583908081],["policy_supplement.pdf#p2:c1",1.697197675704956],["eval_handbook.pdf#p2:c1",1.756248950958252],["policy_supplement.pdf#p6:c7",1.763474941253662],["policy_supplement.pdf#p6:c5",1.7894378900527954],["policy_supplement.pdf#p6:c6",1.790032148361206],["eval_handbook.pdf#p3:c2",1.8260512351989746],["policy_supplement.pdf#p3:c2",2.093932628631592]],"top_k":{"1":{"hits":[["policy_supplement.pdf#p5:c4",1.2986012697219849]],"context_chars":225,"exact_duplicates":0,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":13.445268,"lookup_ms":31.998586,"total_ms":45.443854},{"embedding_ms":18.127912,"lookup_ms":38.742943,"total_ms":56.870855}]},"2":{"hits":[["policy_supplement.pdf#p4:c3",1.2986012697219849],["policy_supplement.pdf#p5:c4",1.2986012697219849]],"context_chars":452,"exact_duplicates":1,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":16.907282,"lookup_ms":38.747498,"total_ms":55.65478},{"embedding_ms":23.430526,"lookup_ms":40.612479,"total_ms":64.043005}]},"4":{"hits":[["policy_supplement.pdf#p4:c3",1.2986012697219849],["policy_supplement.pdf#p5:c4",1.2986012697219849],["eval_handbook.pdf#p1:c0",1.344061017036438],["policy_supplement.pdf#p1:c0",1.3991367816925049]],"context_chars":1015,"exact_duplicates":1,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":16.78874,"lookup_ms":34.792618,"total_ms":51.581358},{"embedding_ms":12.982148,"lookup_ms":34.485965,"total_ms":47.468113}]},"8":{"hits":[["policy_supplement.pdf#p4:c3",1.2986012697219849],["policy_supplement.pdf#p5:c4",1.2986012697219849],["eval_handbook.pdf#p1:c0",1.344061017036438],["policy_supplement.pdf#p1:c0",1.3991367816925049],["eval_handbook.pdf#p4:c3",1.638878583908081],["policy_supplement.pdf#p2:c1",1.697197675704956],["eval_handbook.pdf#p2:c1",1.756248950958252],["policy_supplement.pdf#p6:c7",1.763474941253662]],"context_chars":2512,"exact_duplicates":1,"missing_relevant":[],"quality":null,"latency_trials":[{"embedding_ms":13.180193,"lookup_ms":35.915751,"total_ms":49.095944},{"embedding_ms":13.070779,"lookup_ms":34.761468,"total_ms":47.832247}]}}},
+    "H16": {"relevant":["policy_supplement.pdf#p1:c0"],"all_hits":[["policy_supplement.pdf#p1:c0",1.2440345287322998],["eval_handbook.pdf#p4:c3",1.3971365690231323],["eval_handbook.pdf#p1:c0",1.4226593971252441],["eval_handbook.pdf#p3:c2",1.5703707933425903],["policy_supplement.pdf#p2:c1",1.6415261030197144],["eval_handbook.pdf#p2:c1",1.724769115447998],["policy_supplement.pdf#p4:c3",1.7447744607925415],["policy_supplement.pdf#p5:c4",1.7447744607925415],["policy_supplement.pdf#p6:c7",1.9237403869628906],["policy_supplement.pdf#p6:c6",1.985513687133789],["policy_supplement.pdf#p6:c5",2.029639959335327],["policy_supplement.pdf#p3:c2",2.103861093521118]],"top_k":{"1":{"hits":[["policy_supplement.pdf#p1:c0",1.2440345287322998]],"context_chars":226,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":1.0,"recall":1.0},"latency_trials":[{"embedding_ms":13.545459,"lookup_ms":31.117896,"total_ms":44.663355},{"embedding_ms":13.827187,"lookup_ms":35.554212,"total_ms":49.381399}]},"2":{"hits":[["policy_supplement.pdf#p1:c0",1.2440345287322998],["eval_handbook.pdf#p4:c3",1.3971365690231323]],"context_chars":558,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.5,"recall":1.0},"latency_trials":[{"embedding_ms":14.34594,"lookup_ms":32.590902,"total_ms":46.936842},{"embedding_ms":15.948125,"lookup_ms":32.222362,"total_ms":48.170487}]},"4":{"hits":[["policy_supplement.pdf#p1:c0",1.2440345287322998],["eval_handbook.pdf#p4:c3",1.3971365690231323],["eval_handbook.pdf#p1:c0",1.4226593971252441],["eval_handbook.pdf#p3:c2",1.5703707933425903]],"context_chars":1237,"exact_duplicates":0,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.25,"recall":1.0},"latency_trials":[{"embedding_ms":18.215916,"lookup_ms":38.06148,"total_ms":56.277396},{"embedding_ms":13.181815,"lookup_ms":32.81052,"total_ms":45.992335}]},"8":{"hits":[["policy_supplement.pdf#p1:c0",1.2440345287322998],["eval_handbook.pdf#p4:c3",1.3971365690231323],["eval_handbook.pdf#p1:c0",1.4226593971252441],["eval_handbook.pdf#p3:c2",1.5703707933425903],["policy_supplement.pdf#p2:c1",1.6415261030197144],["eval_handbook.pdf#p2:c1",1.724769115447998],["policy_supplement.pdf#p4:c3",1.7447744607925415],["policy_supplement.pdf#p5:c4",1.7447744607925415]],"context_chars":2299,"exact_duplicates":1,"missing_relevant":[],"quality":{"all_relevant":1.0,"hit_rate":1.0,"mrr":1.0,"ndcg":1.0,"precision":0.125,"recall":1.0},"latency_trials":[{"embedding_ms":20.388308,"lookup_ms":35.494998,"total_ms":55.883306},{"embedding_ms":14.426041,"lookup_ms":33.814394,"total_ms":48.240435}]}}}
+  }
+}

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.api.v1.session_conversations import ConversationRoute, Owner, _identifier
 from app.core.sse import QueryStreamingResponse
+from app.services.context_budget import MAX_QUESTION_CHARACTERS
 from app.sessions.http import error
 
 
@@ -21,7 +22,7 @@ router = APIRouter(prefix="/session/conversations", tags=["anonymous query"],
 class QueryInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
-                                               max_length=2000, pattern=r"^[^\x00]+$")]
+                                               max_length=MAX_QUESTION_CHARACTERS, pattern=r"^[^\x00]+$")]
     request_id: UUID
     mode: Literal["retrieval", "generation"] = "retrieval"
 

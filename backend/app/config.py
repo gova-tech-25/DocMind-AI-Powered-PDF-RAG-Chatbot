@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, List, Optional
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 import json
 
@@ -19,6 +19,22 @@ def default_session_database() -> str:
     else:
         base = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
     return str(base / "DocMind" / "temporary" / "sessions.sqlite3")
+
+
+class GenerationContextProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    context_tokens: int = Field(ge=512, le=262144)
+    reserved_output_tokens: int = Field(default=1024, ge=64, le=8192, validate_default=True)
+    tokenizer_path: str | None = Field(default=None, min_length=1, max_length=4096)
+
+    @model_validator(mode="after")
+    def check_reserve(self):
+        if self.reserved_output_tokens >= self.context_tokens:
+            raise ValueError("The output reserve must leave room for prompt input.")
+        if self.tokenizer_path is not None and not Path(self.tokenizer_path).is_absolute():
+            raise ValueError("Use an absolute local generation tokenizer directory.")
+        return self
 
 
 class Settings(BaseSettings):
@@ -131,6 +147,7 @@ class Settings(BaseSettings):
     anonymous_generation_enabled: bool = False
     anonymous_query_concurrency: int = Field(4, ge=1, le=8)
     anonymous_generation_timeout_seconds: float = Field(45, ge=0.05, le=90)
+    anonymous_generation_context_profiles: dict[str, GenerationContextProfile] = Field(default_factory=dict, max_length=32)
     anonymous_conversations_per_session: int = Field(100, ge=1, le=1000)
     anonymous_pdf_root: str | None = None
 

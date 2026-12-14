@@ -45,7 +45,7 @@ these conversation paths. OpenAPI gains one path when queries are enabled.
 Each SSE frame is a JSON object in a `data:` line, with `type`, `request_id`
 and `mode`. Successful streams emit `start`, `response`, then `complete`.
 `response.result` contains ranked passages and citations for retrieval, or an
-answer and its validated citations for generation. Ranked passages include
+answer, `generation_status`, and validated citations for generation. Ranked passages include
 source ID, document ID, chunk ID, filename, one-based page, text, rank, and
 raw squared L2 distance. A completed event includes the ordered pair of
 persisted messages. The `replayed` flag marks completed-turn retries.
@@ -83,13 +83,55 @@ account collection, all-documents or global fallback.
 
 Retrieval requires no provider and performs no query rewriting. No matches
 produce an explicit `no_evidence` result. Generation consumes only the checked
-retrieved evidence as supporting context. Up to four preceding owned user
-questions, truncated to 500 characters each, can supply reference context.
-The application treats PDF text and history as untrusted data. Valid citation
-IDs establish provenance, while factual support and entailment are independent
-questions. Invalid citation IDs are removed with the shared insufficient-evidence
-fallback. Generation is limited to 4,000 answer characters and a 45-second
-default cooperative timeout.
+retrieved evidence as supporting context. It preserves the system instructions
+and current question, then fits a rank-ordered prefix of whole passages before
+considering history. Up to four preceding owned user questions can supply
+reference context as a contiguous recent suffix in chronological order. Whole
+questions are kept up to the 2,000-character request limit. An oversized legacy
+entry breaks that suffix. Stored turns stay intact. The application treats PDF
+text and history as untrusted data. Citations can refer only to original source
+IDs included in the prompt. The server renders the final excerpts and citation
+metadata after validating the provider response.
+
+Generation with evidence includes a `context_budget` object in `response.result`.
+It reports `counting` (`exact` or `estimated`), context and reserved-output
+limits, input token usage, and included/omitted evidence and history counts.
+Failed generation emits a terminal SSE error and saves no turn.
+`query_context_limit` means the current question and system instructions cannot
+fit. `evidence_context_limit` means the highest-ranked whole passage cannot
+fit. `generation_context_unavailable` identifies an unusable context profile,
+and `generation_output_limit` identifies an answer above the reserved output
+budget. The local 4,000-character output cap and 45-second default cooperative
+timeout also apply. See [generation context configuration](runtime-configuration.md#generation-context-budget).
+
+### Local provider answer contract
+
+The opt-in local generation factory must return one JSON object with `status`
+and `excerpts`. Native chunks may split that object across messages. The server
+buffers the entire object before validation and delivery. For example:
+
+```json
+{"status":"answered","excerpts":[{"source_id":"S1","quote":"Office hours begin at 8 am."}]}
+```
+
+`answered` and `partial` require one to four supported excerpts. `conflicting`
+requires distinct quotes from at least two included source IDs. The model
+proposes whether the quotes are relevant, represent a partial answer or conflict.
+`ambiguous` and `insufficient_evidence` require an empty excerpt list and produce
+fixed server notices. The first asks for clarification. The second abstains.
+The `generation_status` field records that decision. The existing `outcome`
+field describes whether retrieval produced evidence.
+
+Every quote must match a whole budgeted passage or a whole sentence-like unit
+after whitespace normalization. The server attaches the original document ID,
+chunk ID and page from the authorized evidence. Duplicate keys, unknown or
+omitted source IDs, model-supplied page metadata, embedded citation brackets,
+unsupported quotes and other malformed output produce terminal
+`generation_invalid_answer` without a saved turn. Provider failures keep the
+existing terminal error behavior. A valid abstention can be stored and replayed
+as its own generation status. The format and citation checks verify provenance
+and verbatim text. Relevance, qualifier scope, factual completeness and whether
+two quotations truly conflict still require independent evaluation.
 
 The read and write path rechecks the same selection and READY generations.
 Index start and completion advance a monotonic document stamp. The final

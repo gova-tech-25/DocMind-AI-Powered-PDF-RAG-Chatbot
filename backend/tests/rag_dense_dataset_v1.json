@@ -1,0 +1,350 @@
+{
+  "version": "docmind-dense-v1.0.0",
+  "methodology": "Binary chunk labels resolve literal, manually selected evidence spans against the indexed text before ranking. A chunk is relevant when it supports at least one stated part of the question. Pages are 1-based. Ambiguous cases label all reasonable interpretations in the corpus. No-evidence cases were checked against both fixture documents.",
+  "top_k": [
+    1,
+    2,
+    4,
+    8
+  ],
+  "fixtures": {
+    "eval_handbook.pdf": {
+      "source": "tests/fixtures/eval_handbook.pdf"
+    },
+    "policy_supplement.pdf": {
+      "pages": [
+        "New Hire Supplement. Staff pick up photo badges at the West Lobby security desk on their first day. New hire mentors schedule a check-in after the first week.",
+        "Remote Work Supplement. Staff visiting a client office must file a site access form five business days before their visit. Remote staff must use a privacy screen when handling confidential material outside the office.",
+        "Travel Supplement. International travel requires written finance approval before booking. The automatic rail voucher allowance is 80 dollars per journey.",
+        "Emergency Desk Reference. The facilities response desk is open every weekday. Report elevator outages or a lost visitor pass to the facilities response desk.",
+        "Emergency Desk Reference. The facilities response desk is open every weekday. Report elevator outages or a lost visitor pass to the facilities response desk.",
+        "Archive entry 1 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 2 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 3 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 4 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 5 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 6 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 7 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 8 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 9 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 10 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 11 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 12 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 13 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 14 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 15 covers retained office inventory records, shipment labels and serial numbers for facilities administration. Archive entry 16 covers retained office inventory records, shipment labels and serial numbers for facilities administration. The archive retention period is six years."
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "C01",
+      "split": "calibration",
+      "category": "answerable",
+      "family": "office",
+      "question": "Where is the DocMind headquarters located?",
+      "relevance": [
+        {
+          "document": "eval_handbook.pdf",
+          "page": 1,
+          "anchor": "400 Market Street, San Francisco"
+        }
+      ]
+    },
+    {
+      "id": "C02",
+      "split": "calibration",
+      "category": "paraphrased",
+      "family": "office",
+      "question": "Which city hosts the main office, and what is its street address?",
+      "relevance": [
+        {
+          "document": "eval_handbook.pdf",
+          "page": 1,
+          "anchor": "400 Market Street, San Francisco"
+        }
+      ]
+    },
+    {
+      "id": "C03",
+      "split": "calibration",
+      "category": "answerable",
+      "family": "travel",
+      "question": "Within how many days must expense reports be submitted?",
+      "relevance": [
+        {
+          "document": "eval_handbook.pdf",
+          "page": 2,
+          "anchor": "Expense reports must be submitted within 30 days of travel"
+        }
+      ]
+    },
+    {
+      "id": "C04",
+      "split": "calibration",
+      "category": "multi_document",
+      "family": "travel",
+      "question": "What is the travel reimbursement cap and who must sign off on international bookings?",
+      "relevance": [
+        {
+          "document": "eval_handbook.pdf",
+          "page": 2,
+          "anchor": "500 dollars per trip"
+        },
+        {
+          "document": "policy_supplement.pdf",
+          "page": 3,
+          "anchor": "written finance approval before booking"
+        }
+      ]
+    },
+    {
+      "id": "C05",
+      "split": "calibration",
+      "category": "ambiguous",
+      "family": "travel",
+      "question": "What is the spending limit for a trip?",
+      "relevance": [
+        {
+          "document": "eval_handbook.pdf",
+          "page": 2,
+          "anchor": "500 dollars per trip"
+        },
+        {
+          "document": "policy_supplement.pdf",
+          "page": 3,
+          "anchor": "80 dollars per journey"
+        }
+      ]
+    },
+    {
+      "id": "C06",
+      "split": "calibration",
+      "category": "answerable",
+      "family": "login",
+      "question": "Is multi-factor authentication required for employees?",
+      "relevance": [
+        {
+          "document": "eval_handbook.pdf",
+          "page": 3,
+          "anchor": "Multi-factor authentication (MFA) is required"
+        }
+      ]
+    },
+    {
+      "id": "C07",
+      "split": "calibration",
+      "category": "unanswerable",
+      "family": "corporate_finance",
+      "question": "What is DocMind's stock ticker symbol?",
+      "relevance": []
+    },
+    {
+      "id": "H01",
+      "split": "held_out",
+      "category": "answerable",
+      "family": "leave",
+      "question": "How many vacation and sick days do full-time employees get each year?",
+      "relevance": [
+        {
+          "document": "eval_handbook.pdf",
+          "page": 2,
+          "anchor": "20 vacation days and 10 sick days"
+        }
+      ]
+    },
+    {
+      "id": "H02",
+      "split": "held_out",
+      "category": "paraphrased",
+      "family": "leave",
+      "question": "How much time off can permanent staff use for holidays and illness?",
+      "relevance": [
+        {
+          "document": "eval_handbook.pdf",
+          "page": 2,
+          "anchor": "20 vacation days and 10 sick days"
+        }
+      ]
+    },
+    {
+      "id": "H03",
+      "split": "held_out",
+      "category": "unanswerable",
+      "family": "leave",
+      "question": "What parental leave does DocMind provide?",
+      "relevance": []
+    },
+    {
+      "id": "H04",
+      "split": "held_out",
+      "category": "answerable",
+      "family": "password",
+      "question": "What is the minimum password length?",
+      "relevance": [
+        {
+          "document": "eval_handbook.pdf",
+          "page": 3,
+          "anchor": "at least 12 characters long"
+        }
+      ]
+    },
+    {
+      "id": "H05",
+      "split": "held_out",
+      "category": "paraphrased",
+      "family": "password",
+      "question": "How frequently do staff have to change their secret login phrases?",
+      "relevance": [
+        {
+          "document": "eval_handbook.pdf",
+          "page": 3,
+          "anchor": "rotated every 90 days"
+        }
+      ]
+    },
+    {
+      "id": "H06",
+      "split": "held_out",
+      "category": "unanswerable",
+      "family": "password",
+      "question": "Which password manager subscription does DocMind reimburse?",
+      "relevance": []
+    },
+    {
+      "id": "H07",
+      "split": "held_out",
+      "category": "answerable",
+      "family": "equipment",
+      "question": "How often are company laptops replaced?",
+      "relevance": [
+        {
+          "document": "eval_handbook.pdf",
+          "page": 4,
+          "anchor": "3-year replacement cycle"
+        }
+      ]
+    },
+    {
+      "id": "H08",
+      "split": "held_out",
+      "category": "unanswerable",
+      "family": "equipment",
+      "question": "How often are company phones replaced?",
+      "relevance": []
+    },
+    {
+      "id": "H09",
+      "split": "held_out",
+      "category": "ambiguous",
+      "family": "work_schedule",
+      "question": "What is the normal working schedule?",
+      "relevance": [
+        {
+          "document": "eval_handbook.pdf",
+          "page": 1,
+          "anchor": "9am to 5pm, Monday through Friday"
+        },
+        {
+          "document": "eval_handbook.pdf",
+          "page": 4,
+          "anchor": "up to 3 days per week with manager approval"
+        }
+      ]
+    },
+    {
+      "id": "H10",
+      "split": "held_out",
+      "category": "multi_document",
+      "family": "remote",
+      "question": "How many remote days can I take and what do I need when viewing confidential material away from the office?",
+      "relevance": [
+        {
+          "document": "eval_handbook.pdf",
+          "page": 4,
+          "anchor": "up to 3 days per week with manager approval"
+        },
+        {
+          "document": "policy_supplement.pdf",
+          "page": 2,
+          "anchor": "use a privacy screen when handling confidential material"
+        }
+      ]
+    },
+    {
+      "id": "H11",
+      "split": "held_out",
+      "category": "multi_document",
+      "family": "onboarding",
+      "question": "When is orientation and where do new employees collect their photo badges?",
+      "relevance": [
+        {
+          "document": "eval_handbook.pdf",
+          "page": 1,
+          "anchor": "their first Monday of employment"
+        },
+        {
+          "document": "policy_supplement.pdf",
+          "page": 1,
+          "anchor": "West Lobby security desk"
+        }
+      ]
+    },
+    {
+      "id": "H12",
+      "split": "held_out",
+      "category": "paraphrased",
+      "family": "remote",
+      "question": "How far in advance is the paperwork due before working on-site with a customer?",
+      "relevance": [
+        {
+          "document": "policy_supplement.pdf",
+          "page": 2,
+          "anchor": "site access form five business days"
+        }
+      ]
+    },
+    {
+      "id": "H13",
+      "split": "held_out",
+      "category": "answerable",
+      "family": "facilities",
+      "question": "Who do I tell if an elevator stops working?",
+      "relevance": [
+        {
+          "document": "policy_supplement.pdf",
+          "page": 4,
+          "anchor": "Report elevator outages"
+        },
+        {
+          "document": "policy_supplement.pdf",
+          "page": 5,
+          "anchor": "Report elevator outages"
+        }
+      ]
+    },
+    {
+      "id": "H14",
+      "split": "held_out",
+      "category": "answerable",
+      "family": "archive",
+      "question": "How long must inventory records stay in the office archive?",
+      "relevance": [
+        {
+          "document": "policy_supplement.pdf",
+          "page": 6,
+          "anchor": "archive retention period is six years"
+        }
+      ]
+    },
+    {
+      "id": "H15",
+      "split": "held_out",
+      "category": "unanswerable",
+      "family": "facilities",
+      "question": "What weekend schedule does the elevator repair team follow?",
+      "relevance": []
+    },
+    {
+      "id": "H16",
+      "split": "held_out",
+      "category": "paraphrased",
+      "family": "onboarding",
+      "question": "When will a mentor touch base with a newly hired employee?",
+      "relevance": [
+        {
+          "document": "policy_supplement.pdf",
+          "page": 1,
+          "anchor": "check-in after the first week"
+        }
+      ]
+    }
+  ],
+  "split_policy": "Questions and paraphrases of the same intent share a family and split. Held-out questions share the fixed corpus and some source chunks with calibration, so this is a question holdout, not a document holdout. H13 rates both physical duplicate chunks as relevant; duplicate evidence is reported separately."
+}

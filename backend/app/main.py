@@ -216,6 +216,7 @@ def create_application(*, anonymous_local_provider_factory=None) -> FastAPI:
         app.state.session_queries = SessionQueries(
             admission=app.state.resource_admission,
             generation_timeout=_settings.anonymous_generation_timeout_seconds,
+            context_profiles=_settings.anonymous_generation_context_profiles,
         )
         app.state.session_generation_enabled = _settings.anonymous_generation_enabled
         app.state.session_query_provider_factory = anonymous_local_provider_factory

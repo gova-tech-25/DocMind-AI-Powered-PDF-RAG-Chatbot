@@ -21,9 +21,14 @@ class Provider:
         text = prompt.to_messages()[1].content
         if text.startswith("Conversation (JSON):"):
             return AIMessage(content="What do the vacation and remote work policies say?")
-        evidence = re.search(r"^Source ID: (S\d+)$", text, re.MULTILINE)
+        question = json.loads(text.rsplit("\nQuestion (JSON): ", 1)[1])
+        if "fixture-abstain-" in question:
+            return AIMessage(content=json.dumps({"status": "insufficient_evidence", "excerpts": []}))
+        evidence = re.search(r"^Source ID: (S\d+)\nDocument: [^\n]+\nPage: \d+\nContent: (.+)$", text, re.MULTILINE)
         assert evidence
-        return AIMessage(content=f"The handbook describes workplace policies [{evidence[1]}].")
+        source_id = "S99" if "fixture-fabricated-" in question else evidence[1]
+        return AIMessage(content=json.dumps({"status": "answered", "excerpts": [
+            {"source_id": source_id, "quote": json.loads(evidence[2])}]}))
 
     async def astream(self, prompt):
         started = monotonic()

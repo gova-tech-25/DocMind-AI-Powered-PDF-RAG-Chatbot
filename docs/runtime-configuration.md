@@ -107,6 +107,20 @@ Shutdown signals registered work and waits within the configured drain budget. A
 | Embeddings and provider diagnostics | Keep the approved `EMBEDDING_MODEL` for the anonymous index. `LLM_METADATA_PROBES` defaults false. `LLM_PROVIDER` and optional Gemini, Groq, Ollama and Hugging Face settings configure existing provider diagnostics. The provider catalog does not supply a default anonymous generator. |
 | Application and ingress | `API_V1_PREFIX`, `CORS_ORIGINS`, `DEBUG`, `LOG_LEVEL`, `FRONTEND_PORT`, `HTTPS_PORT` and `FORWARDED_ALLOW_IPS`. Keep general CORS separate from exact session origins. |
 
+### Generation context budget
+
+`ANONYMOUS_GENERATION_CONTEXT_PROFILES` is an optional JSON object keyed by the trusted local provider's `model_name` or `model` identifier. Each profile specifies `context_tokens` and may set `reserved_output_tokens` and `tokenizer_path`. For example, a local deployment that verifies an 8,192-token window could configure:
+
+```json
+{"local-model":{"context_tokens":8192,"reserved_output_tokens":1024}}
+```
+
+The unknown-model fallback plans for a 4,096-token window with 1,024 reserved for output. Use a model profile when the deployment has a different known context window. Without a matching local tokenizer, the budget estimates one token per UTF-8 byte of the rendered system and user messages and adds 96 for chat framing. This estimate is a conservative planning rule for common tokenizers. Actual limits and framing depend on the provider and model.
+
+For exact input counting, set `tokenizer_path` to an absolute, trusted local tokenizer directory accessible to the backend. Its chat template must match the deployed adapter's formatting. Mount the directory read-only if using Compose. The app loads it with local files only and remote custom code disabled. An unusable configured tokenizer causes a sanitized generation error. The embedding tokenizer is unrelated. The local answer guard checks the reserved output budget before delivery and persistence. Configure the provider itself to enforce its server-side output limit.
+
+An opted-in local generation provider supplies the [structured excerpt response](session-query.md#local-provider-answer-contract). The application buffers it, validates the quoted text against the budgeted evidence and attaches authoritative citations. Retrieval-only requests require no provider.
+
 Liveness is independent of storage. Readiness checks SQLite, shared Chroma, embeddings and enabled private PDF/vector stores. Optional provider status does not gate readiness. Shutdown keeps the storage clients and leases until tracked work drains. Keep one process per SQLite store under the current coordination model. Cleanup is logical deletion and recovery of owned resources. It does not establish forensic erasure.
 
 Public release still requires target-environment resource validation, production ingress and certificate renewal verification, and production browser verification. The historical Chromium cancellation ordering issue remains open.

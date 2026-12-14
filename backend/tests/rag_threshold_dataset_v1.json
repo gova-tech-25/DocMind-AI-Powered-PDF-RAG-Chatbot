@@ -1,0 +1,811 @@
+{
+  "version": "docmind-threshold-v1.0.0",
+  "annotation_protocol": "Literal evidence spans within a document and one-based page identify required fact groups. Multiple annotated locations in a group are interchangeable. A question is answerable only when all its fact groups are supported by the selected corpus. Hard negatives are tagged question types with plausible but insufficient text. Compare explicit entity and qualifier scope during blind review.",
+  "splits": {
+    "calibration": {
+      "fixtures": {
+        "orchard-benefits.pdf": {
+          "pages": [
+            "Orchard Employee Guide. Permanent staff receive 18 vacation days and 8 sick days each calendar year. Seasonal staff receive 4 vacation days and no paid sick days.",
+            "Caregiver leave. Orchard offers 10 paid workdays of caregiver leave to permanent employees after six months of service. Seasonal staff can request unpaid caregiver leave.",
+            "Wellness credit. Permanent employees can claim up to 120 dollars each year for gym memberships. Dental treatment is handled separately from the wellness credit.",
+            "Employee equipment. Standard laptops are replaced every four years. Staff who need adapted keyboards may request them from the workplace support desk.",
+            "Orchard runs an internal mentoring circle on the second Tuesday of each month. Eligible instructors are employees with at least two years of service."
+          ]
+        },
+        "orchard-operations.pdf": {
+          "pages": [
+            "Orchard Site Handbook. The Harbor site delivers goods from 7am to 3pm Monday through Friday. The Park site dispatches parcels from 9am to 5pm on weekdays.",
+            "After-hours access. Harbor visitors must use the East Gate after 3pm and enter with a staff escort. Staff badges open the North Gate until 8pm.",
+            "Travel cards. Domestic rail tickets are reimbursable up to 90 dollars per journey. Overnight trips require the operations lead to approve the itinerary before purchase.",
+            "Equipment returns. Send faulty scanners to the Park depot in a blue container within five working days. Functional loan units are returned to Harbor within two working days.",
+            "Orchard cargo inspections. Inspect refrigerated containers each Wednesday. Route damage photographs to the site coordinator before the end of the same day."
+          ]
+        },
+        "maple-rental.pdf": {
+          "pages": [
+            "Maple Equipment Rental is a separate vendor. Maple standard laptop rentals last two weeks. A 45 dollar charge applies to every day a rental device is overdue.",
+            "Maple staff benefits. Full-time Maple employees receive 24 vacation days, 12 sick days and up to 75 dollars per month for transit.",
+            "Maple Harbor visitor desk. The visitor desk opens each Saturday from 10am until 2pm. Maple contractors may collect gate keys there with photo identification.",
+            "Maple Travel. Air travel has a 300 dollar cap per round trip. Flights must be approved by the project supervisor before booking.",
+            "Maple collects returned handheld barcode readers each Thursday and provides black containers. Reports of lost rentals go to the equipment vendor, not the site coordinator."
+          ]
+        }
+      },
+      "cases": [
+        {
+          "id": "C01",
+          "category": "answerable",
+          "family": "leave",
+          "question": "How much annual vacation does Orchard grant permanent staff?",
+          "groups": [
+            [
+              {
+                "document": "orchard-benefits.pdf",
+                "page": 1,
+                "anchor": "18 vacation days"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C02",
+          "category": "paraphrase",
+          "family": "leave",
+          "question": "What is the yearly sick-time allotment for Orchard's regular employees?",
+          "groups": [
+            [
+              {
+                "document": "orchard-benefits.pdf",
+                "page": 1,
+                "anchor": "8 sick days each calendar year"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C03",
+          "category": "multi_document",
+          "family": "leave",
+          "question": "Compare yearly vacation for permanent Orchard staff and full-time Maple employees.",
+          "groups": [
+            [
+              {
+                "document": "orchard-benefits.pdf",
+                "page": 1,
+                "anchor": "18 vacation days"
+              }
+            ],
+            [
+              {
+                "document": "maple-rental.pdf",
+                "page": 2,
+                "anchor": "24 vacation days"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C04",
+          "category": "hard_negative",
+          "family": "leave",
+          "question": "How many paid vacation days can Orchard staff roll over into next year?",
+          "groups": []
+        },
+        {
+          "id": "C05",
+          "category": "hard_negative",
+          "family": "leave",
+          "question": "What is the paid sick-day allowance for Maple's seasonal warehouse employees?",
+          "groups": []
+        },
+        {
+          "id": "C06",
+          "category": "answerable",
+          "family": "caregiver",
+          "question": "How long must permanent Orchard employees work before receiving paid caregiver leave?",
+          "groups": [
+            [
+              {
+                "document": "orchard-benefits.pdf",
+                "page": 2,
+                "anchor": "after six months of service"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C07",
+          "category": "multi_document",
+          "family": "caregiver",
+          "question": "Give the Orchard permanent caregiver leave allowance and the Maple monthly transit benefit.",
+          "groups": [
+            [
+              {
+                "document": "orchard-benefits.pdf",
+                "page": 2,
+                "anchor": "10 paid workdays of caregiver leave"
+              }
+            ],
+            [
+              {
+                "document": "maple-rental.pdf",
+                "page": 2,
+                "anchor": "75 dollars per month for transit"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C08",
+          "category": "near_topic_unanswerable",
+          "family": "caregiver",
+          "question": "What documents are needed to show caregiver-leave eligibility at Orchard?",
+          "groups": []
+        },
+        {
+          "id": "C09",
+          "category": "answerable",
+          "family": "wellness",
+          "question": "What is the annual Orchard gym reimbursement limit?",
+          "groups": [
+            [
+              {
+                "document": "orchard-benefits.pdf",
+                "page": 3,
+                "anchor": "120 dollars each year for gym memberships"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C10",
+          "category": "near_topic_unanswerable",
+          "family": "wellness",
+          "question": "How much does Orchard cover for dental treatment?",
+          "groups": []
+        },
+        {
+          "id": "C11",
+          "category": "answerable",
+          "family": "hardware",
+          "question": "How often does Orchard replace a standard laptop?",
+          "groups": [
+            [
+              {
+                "document": "orchard-benefits.pdf",
+                "page": 4,
+                "anchor": "replaced every four years"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C12",
+          "category": "multi_document",
+          "family": "hardware",
+          "question": "How often does Orchard replace staff laptops and how long does a Maple laptop rental last?",
+          "groups": [
+            [
+              {
+                "document": "orchard-benefits.pdf",
+                "page": 4,
+                "anchor": "replaced every four years"
+              }
+            ],
+            [
+              {
+                "document": "maple-rental.pdf",
+                "page": 1,
+                "anchor": "last two weeks"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C13",
+          "category": "hard_negative",
+          "family": "hardware",
+          "question": "What price does Orchard charge for returning a staff laptop a day late?",
+          "groups": []
+        },
+        {
+          "id": "C14",
+          "category": "near_topic_unanswerable",
+          "family": "hardware",
+          "question": "What screen resolution do standard Orchard laptops have?",
+          "groups": []
+        },
+        {
+          "id": "C15",
+          "category": "answerable",
+          "family": "harbor",
+          "question": "Which gate must Harbor visitors use after 3pm at Orchard?",
+          "groups": [
+            [
+              {
+                "document": "orchard-operations.pdf",
+                "page": 2,
+                "anchor": "East Gate after 3pm"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C16",
+          "category": "paraphrase",
+          "family": "harbor",
+          "question": "What's the afternoon entry procedure for a guest at Orchard's Harbor site?",
+          "groups": [
+            [
+              {
+                "document": "orchard-operations.pdf",
+                "page": 2,
+                "anchor": "enter with a staff escort"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C17",
+          "category": "multi_document",
+          "family": "harbor",
+          "question": "Where do Orchard Harbor guests enter after 3pm, and when does Maple’s Harbor visitor desk open on Saturdays?",
+          "groups": [
+            [
+              {
+                "document": "orchard-operations.pdf",
+                "page": 2,
+                "anchor": "East Gate after 3pm"
+              }
+            ],
+            [
+              {
+                "document": "maple-rental.pdf",
+                "page": 3,
+                "anchor": "10am until 2pm"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C18",
+          "category": "hard_negative",
+          "family": "harbor",
+          "question": "When does Orchard's Harbor visitor desk open on Saturdays?",
+          "groups": []
+        },
+        {
+          "id": "C19",
+          "category": "hard_negative",
+          "family": "harbor",
+          "question": "When, if ever, are Orchard Harbor visitors allowed to enter without an escort?",
+          "groups": []
+        },
+        {
+          "id": "C20",
+          "category": "answerable",
+          "family": "travel",
+          "question": "What is the Orchard domestic rail cap per journey?",
+          "groups": [
+            [
+              {
+                "document": "orchard-operations.pdf",
+                "page": 3,
+                "anchor": "90 dollars per journey"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C21",
+          "category": "multi_document",
+          "family": "travel",
+          "question": "Who approves Orchard overnight trips and who approves Maple flights?",
+          "groups": [
+            [
+              {
+                "document": "orchard-operations.pdf",
+                "page": 3,
+                "anchor": "operations lead"
+              }
+            ],
+            [
+              {
+                "document": "maple-rental.pdf",
+                "page": 4,
+                "anchor": "project supervisor"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C22",
+          "category": "hard_negative",
+          "family": "travel",
+          "question": "What is Orchard's air-travel reimbursement cap per round trip?",
+          "groups": []
+        },
+        {
+          "id": "C23",
+          "category": "near_topic_unanswerable",
+          "family": "travel",
+          "question": "How soon after travel must Orchard submit rail reimbursement receipts?",
+          "groups": []
+        },
+        {
+          "id": "C24",
+          "category": "answerable",
+          "family": "returns",
+          "question": "Where should faulty Orchard scanners be sent, and what color container should I use?",
+          "groups": [
+            [
+              {
+                "document": "orchard-operations.pdf",
+                "page": 4,
+                "anchor": "Park depot in a blue container"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C25",
+          "category": "hard_negative",
+          "family": "returns",
+          "question": "How much does Orchard charge per day for overdue scanners?",
+          "groups": []
+        },
+        {
+          "id": "C26",
+          "category": "near_topic_unanswerable",
+          "family": "returns",
+          "question": "Which courier collects faulty scanners at Orchard?",
+          "groups": []
+        },
+        {
+          "id": "C27",
+          "category": "answerable",
+          "family": "inspections",
+          "question": "On which weekday does Orchard inspect refrigerated containers?",
+          "groups": [
+            [
+              {
+                "document": "orchard-operations.pdf",
+                "page": 5,
+                "anchor": "each Wednesday"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C28",
+          "category": "near_topic_unanswerable",
+          "family": "inspections",
+          "question": "What temperature requires a failed inspection for refrigerated Orchard containers?",
+          "groups": []
+        },
+        {
+          "id": "C29",
+          "category": "answerable",
+          "family": "mentors",
+          "question": "When is the Orchard mentoring circle held?",
+          "groups": [
+            [
+              {
+                "document": "orchard-benefits.pdf",
+                "page": 5,
+                "anchor": "second Tuesday"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "C30",
+          "category": "near_topic_unanswerable",
+          "family": "mentors",
+          "question": "How much does Orchard pay instructors for mentoring time?",
+          "groups": []
+        }
+      ]
+    },
+    "held_out": {
+      "fixtures": {
+        "lake-library.pdf": {
+          "pages": [
+            "Lake Public Library membership. Lake residents can renew an adult card online every two years at no cost. Non-residents pay 35 dollars each year for an adult card.",
+            "Main branch loans. Adult members may borrow up to six printed books at a time for 21 days. Up to two audiobooks may be borrowed for seven days.",
+            "Main branch public computers. Visitors reserve computer time at the help desk. One reservation lasts 45 minutes, and each visitor can make one reservation per day.",
+            "Lake meeting room booking. Local nonprofit groups can reserve the Aspen room for two hours. Requests must reach the branch manager five business days before the event.",
+            "Lake Main branch accessibility. Large-print readers are lent at the Main desk. Home delivery is available to Lake residents who cannot visit the library in person."
+          ]
+        },
+        "lake-workshop.pdf": {
+          "pages": [
+            "Lake Maker Workshop enrollment. Residents must complete the in-person safety session before using a laser cutter. The safety session is offered on the first Thursday of each month.",
+            "Workshop tool loans. Members may borrow one hand tool for three days. Power tools must stay in the workshop.",
+            "Workshop consumables. An initial spool of printer filament costs 8 dollars. Basic solder is provided at no charge for supervised sessions.",
+            "Workshop opening times. The workshop opens on Saturdays from 11am until 4pm. It is closed on Sundays, including holiday weekends.",
+            "Workshop room access. Makers with registered projects may use lockers for up to two weeks. Lost locker keys are reported to the workshop desk."
+          ]
+        },
+        "ridge-reading.pdf": {
+          "pages": [
+            "Ridge Reading Room membership. Ridge non-residents pay 50 dollars per year. Adult Ridge cards are renewed at the reception desk every January.",
+            "Ridge public computers. Online reservations last 60 minutes, and two sessions may be booked per day. Weekend computer support begins at noon.",
+            "Ridge meeting rooms. Community groups can reserve the Pine room for three hours by applying three working days ahead.",
+            "Ridge printing lab. The industrial laser tutorial is offered every Tuesday. A package of resin costs 18 dollars, and school groups receive free filament.",
+            "Ridge borrowing rules. Members can borrow three printed books for 14 days. An overdue copy costs 2 dollars per day."
+          ]
+        }
+      },
+      "cases": [
+        {
+          "id": "H01",
+          "category": "answerable",
+          "family": "membership",
+          "question": "How much does a Lake Library card cost for an adult non-resident?",
+          "groups": [
+            [
+              {
+                "document": "lake-library.pdf",
+                "page": 1,
+                "anchor": "35 dollars each year"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H02",
+          "category": "paraphrase",
+          "family": "membership",
+          "question": "Can I renew my adult Lake resident card without visiting the branch, and how often?",
+          "groups": [
+            [
+              {
+                "document": "lake-library.pdf",
+                "page": 1,
+                "anchor": "online every two years"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H03",
+          "category": "multi_document",
+          "family": "membership",
+          "question": "Compare the yearly non-resident membership fees at Lake Library and Ridge Reading Room.",
+          "groups": [
+            [
+              {
+                "document": "lake-library.pdf",
+                "page": 1,
+                "anchor": "35 dollars each year"
+              }
+            ],
+            [
+              {
+                "document": "ridge-reading.pdf",
+                "page": 1,
+                "anchor": "50 dollars per year"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H04",
+          "category": "hard_negative",
+          "family": "membership",
+          "question": "When in January must adult resident Lake Library cards be renewed at reception?",
+          "groups": []
+        },
+        {
+          "id": "H05",
+          "category": "near_topic_unanswerable",
+          "family": "membership",
+          "question": "What proof of local residency does Lake Library accept for new adult cards?",
+          "groups": []
+        },
+        {
+          "id": "H06",
+          "category": "answerable",
+          "family": "loan",
+          "question": "How long can an adult borrower keep printed books from Lake Main?",
+          "groups": [
+            [
+              {
+                "document": "lake-library.pdf",
+                "page": 2,
+                "anchor": "21 days"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H07",
+          "category": "multi_document",
+          "family": "loan",
+          "question": "Compare the maximum printed-book checkout counts at Lake Main and Ridge.",
+          "groups": [
+            [
+              {
+                "document": "lake-library.pdf",
+                "page": 2,
+                "anchor": "up to six printed books"
+              }
+            ],
+            [
+              {
+                "document": "ridge-reading.pdf",
+                "page": 5,
+                "anchor": "three printed books"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H08",
+          "category": "hard_negative",
+          "family": "loan",
+          "question": "How much does Lake Main charge per day for an overdue book?",
+          "groups": []
+        },
+        {
+          "id": "H09",
+          "category": "near_topic_unanswerable",
+          "family": "loan",
+          "question": "How many times can an adult renew a borrowed audiobook at Lake Main?",
+          "groups": []
+        },
+        {
+          "id": "H10",
+          "category": "answerable",
+          "family": "computers",
+          "question": "How long is a Lake Main computer reservation?",
+          "groups": [
+            [
+              {
+                "document": "lake-library.pdf",
+                "page": 3,
+                "anchor": "45 minutes"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H11",
+          "category": "paraphrase",
+          "family": "computers",
+          "question": "Where do I arrange time on a public computer at Lake Main?",
+          "groups": [
+            [
+              {
+                "document": "lake-library.pdf",
+                "page": 3,
+                "anchor": "reserve computer time at the help desk"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H12",
+          "category": "multi_document",
+          "family": "computers",
+          "question": "Contrast the number of daily computer bookings at Lake Main and Ridge.",
+          "groups": [
+            [
+              {
+                "document": "lake-library.pdf",
+                "page": 3,
+                "anchor": "one reservation per day"
+              }
+            ],
+            [
+              {
+                "document": "ridge-reading.pdf",
+                "page": 2,
+                "anchor": "two sessions may be booked per day"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H13",
+          "category": "hard_negative",
+          "family": "computers",
+          "question": "What website lists available Lake Main public computer reservation times?",
+          "groups": []
+        },
+        {
+          "id": "H14",
+          "category": "near_topic_unanswerable",
+          "family": "computers",
+          "question": "What operating system is installed on Lake Main public computers?",
+          "groups": []
+        },
+        {
+          "id": "H15",
+          "category": "answerable",
+          "family": "meetings",
+          "question": "How many business days ahead must a nonprofit apply to reserve Aspen at Lake Library?",
+          "groups": [
+            [
+              {
+                "document": "lake-library.pdf",
+                "page": 4,
+                "anchor": "five business days"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H16",
+          "category": "multi_document",
+          "family": "meetings",
+          "question": "How long can a group use the Aspen room at Lake and the Pine room at Ridge?",
+          "groups": [
+            [
+              {
+                "document": "lake-library.pdf",
+                "page": 4,
+                "anchor": "Aspen room for two hours"
+              }
+            ],
+            [
+              {
+                "document": "ridge-reading.pdf",
+                "page": 3,
+                "anchor": "Pine room for three hours"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H17",
+          "category": "hard_negative",
+          "family": "meetings",
+          "question": "How many hours may a commercial vendor reserve Aspen at Lake Library?",
+          "groups": []
+        },
+        {
+          "id": "H18",
+          "category": "near_topic_unanswerable",
+          "family": "meetings",
+          "question": "What is the maximum occupancy of the Aspen room at Lake Library?",
+          "groups": []
+        },
+        {
+          "id": "H19",
+          "category": "answerable",
+          "family": "laser",
+          "question": "What must I finish before operating the laser cutter at Lake Maker Workshop?",
+          "groups": [
+            [
+              {
+                "document": "lake-workshop.pdf",
+                "page": 1,
+                "anchor": "complete the in-person safety session"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H20",
+          "category": "paraphrase",
+          "family": "laser",
+          "question": "On which day of the month does Lake Workshop teach safe laser operation?",
+          "groups": [
+            [
+              {
+                "document": "lake-workshop.pdf",
+                "page": 1,
+                "anchor": "first Thursday of each month"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H21",
+          "category": "hard_negative",
+          "family": "laser",
+          "question": "Where do I register online for the Lake Workshop laser safety session?",
+          "groups": []
+        },
+        {
+          "id": "H22",
+          "category": "near_topic_unanswerable",
+          "family": "laser",
+          "question": "What is the maximum panel thickness for the Lake Workshop laser cutter?",
+          "groups": []
+        },
+        {
+          "id": "H23",
+          "category": "answerable",
+          "family": "tools",
+          "question": "How many hand tools can a Lake Workshop member take home, and for how long?",
+          "groups": [
+            [
+              {
+                "document": "lake-workshop.pdf",
+                "page": 2,
+                "anchor": "one hand tool for three days"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H24",
+          "category": "near_topic_unanswerable",
+          "family": "tools",
+          "question": "What fee is due when a Lake Workshop hand tool is lost?",
+          "groups": []
+        },
+        {
+          "id": "H25",
+          "category": "answerable",
+          "family": "filament",
+          "question": "What does the first spool of printer filament cost at Lake Workshop?",
+          "groups": [
+            [
+              {
+                "document": "lake-workshop.pdf",
+                "page": 3,
+                "anchor": "8 dollars"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H26",
+          "category": "hard_negative",
+          "family": "filament",
+          "question": "How much does a package of resin cost at Lake Workshop?",
+          "groups": []
+        },
+        {
+          "id": "H27",
+          "category": "answerable",
+          "family": "weekend",
+          "question": "When does Lake Workshop open on Saturdays?",
+          "groups": [
+            [
+              {
+                "document": "lake-workshop.pdf",
+                "page": 4,
+                "anchor": "11am until 4pm"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H28",
+          "category": "near_topic_unanswerable",
+          "family": "weekend",
+          "question": "When does Lake Workshop close on Fridays?",
+          "groups": []
+        },
+        {
+          "id": "H29",
+          "category": "answerable",
+          "family": "delivery",
+          "question": "Who qualifies for Lake Library home delivery?",
+          "groups": [
+            [
+              {
+                "document": "lake-library.pdf",
+                "page": 5,
+                "anchor": "Lake residents who cannot visit the library in person"
+              }
+            ]
+          ]
+        },
+        {
+          "id": "H30",
+          "category": "near_topic_unanswerable",
+          "family": "delivery",
+          "question": "What is the charge for a Lake Library home delivery?",
+          "groups": []
+        }
+      ]
+    }
+  }
+}
