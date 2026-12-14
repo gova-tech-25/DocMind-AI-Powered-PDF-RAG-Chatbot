@@ -2,14 +2,14 @@
 
 Enable both `ANONYMOUS_PDF_ENABLED=true` and `ANONYMOUS_INDEX_ENABLED=true`
 only in controlled private Linux verification. Both are off by default.
-With PDF storage alone, OpenAPI has 30 paths. Enabling the explicit
+With PDF storage enabled, the current OpenAPI profile has 10 paths. Enabling the explicit
 `POST /api/v1/session/documents/{identifier}/index` adds one path.
 The same endpoint retries and replaces an index. It requires an active owner,
 trusted Origin and CSRF header. Uploads still do not start indexing automatically.
 
-| Account ingestion dependency | Anonymous use |
+| Earlier ingestion dependency | Current anonymous use |
 |---|---|
-| `DocumentService._extract` and `rag_service.read_pdf_pages` | Share the pypdf stream extractor. Anonymous files are opened through owner-scoped, no-follow descriptors. |
+| `rag_service.read_pdf_pages` | Shares the isolated pypdf worker with anonymous indexing. Anonymous files are opened through owner-scoped, no-follow descriptors. |
 | `rag_service.split_documents` | Same recursive character splitter, size 1000, overlap 200, original page boundaries and zero-based page metadata. |
 | `rag_service.get_embeddings` | Same CPU HuggingFace adapter and normalized MiniLM baseline. An independent anonymous instance loads only the pinned local snapshot. |
 | Account Chroma singleton, Mongo document status and account collections | Stay on the account path. Anonymous Chroma lives in a separate private `vectors/` sibling of the SQLite file, distinct from both account Chroma and PDF storage. |
@@ -20,10 +20,10 @@ The pinned snapshot is `sentence-transformers/all-MiniLM-L6-v2` revision
 `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`. The adapter fails closed if this
 snapshot is absent. Embeddings are 384-dimensional and unit-normalized.
 Chroma uses the account baseline's squared L2 configuration. Each embedding
-batch has at most 32 chunks. Post-extraction guards cap extracted text at
-4 million characters and an index at 4096 chunks. Those guards do not cap
-parser work itself. The pinned pypdf parser rejects encrypted and malformed
-inputs where parsing terminates. Empty and image-only PDFs cannot become READY.
+batch has at most 32 chunks. Configurable page-count, per-page text,
+total text and chunk limits apply before embedding. The parser also has
+independent CPU, memory, input, output and wall-clock limits. The pinned
+pypdf parser rejects encrypted and malformed inputs. Empty and image-only PDFs cannot become READY.
 Nonempty pages in mixed PDFs retain their original positions.
 
 ```mermaid
@@ -59,13 +59,22 @@ that document, then checks actual persisted vectors and text/metadata in
 bounded batches. An incompatible index, missing IDs, stale IDs or invalid
 vectors blocks eligibility.
 
-One anonymous index can hold the process slot at once. Each index also holds
+The default allows one index globally and one per session. Each index also holds
 the existing bounded document stripe through final commit. Concurrent
-operations return retryable or busy errors. Extraction, embedding and Chroma
-calls run off-loop and are joined on cancellation. Live authorization is
-checked around stages and before READY. Cancellation cannot forcibly stop
-arbitrary native/model/parser work. Outstanding operations and retained
-SQLite metadata keep cleanup obligations durable.
+operations return retryable or busy errors. Extraction uses a one-shot Linux
+worker with bounded input, output, CPU, memory and duration. Cancellation
+terminates the worker and waits for it to exit before releasing the slot.
+Embedding and Chroma calls still run off-loop and may outlast a cancellation
+request. Live authorization is checked around stages and before READY.
+Outstanding operations and retained SQLite metadata keep cleanup
+obligations durable. The existing splitter runs one bounded page at a time.
+Chunk-limit rejection precedes embedding and vector writes. If a rejected
+retry has old vectors, the index removes them by owner and document while
+keeping the SQLite row ineligible. Indexing first reserves the session's
+available text and chunk/vector quota in SQLite. Reprocessing reserves only
+one replacement charge, and keeps the prior charge until its vectors are
+verified absent. See [PDF extraction limits](runtime-configuration.md#pdf-extraction-limits)
+and [per-session quotas](runtime-configuration.md#per-session-resource-quotas).
 
 Before starting or retrying, SQLite records the trusted document and expected
 fingerprint, so even an interrupted collection creation is discoverable.
@@ -85,14 +94,13 @@ conversation selection, an existing normalized query vector and a bounded
 result count. It verifies each selected READY index under its document stripe,
 queries with owner namespace, fingerprint and selected document filters,
 and rechecks the selection and current authorization before returning.
-R2.5 may supply a query embedding under the same verified model contract.
-There is no anonymous query or generation endpoint.
+The opt-in anonymous query route supplies a query embedding under the same
+verified model contract.
 
-R2.4 should keep conversation and selection changes owner-scoped and must
-not derive access authority from client collection names. R2.6 should use
-the durable document marker and typed namespaces for terminal-claim-scoped
-cleanup only after actual operation drain. This is a single-process private
-Linux deployment model. SQLite does not make files and vectors atomic.
-Parser process isolation, aggregate quotas, full cleanup and public
-deployment gates remain pending. No visitor content or identifiers enter
-permanent research storage.
+Conversation and selection changes use server-resolved owner identities.
+Terminal cleanup uses the durable document marker and typed owner namespace
+after active operations drain. Private Linux storage and a single application
+process are required. The recovery sweep reconciles interrupted writes and
+releases charges after verified cleanup. Power-loss durability and atomic
+commits across SQLite, PDF storage and Chroma remain unverified. This path
+stores temporary retrieval data only. Public deployment remains gated.

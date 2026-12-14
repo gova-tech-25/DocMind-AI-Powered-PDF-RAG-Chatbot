@@ -196,9 +196,21 @@ Use the direct HTTP exception only with an exact loopback Origin and a direct lo
 
 The default query mode returns selected-document evidence and citations using local embeddings. It requires no provider credentials or paid inference. Optional generation requires opt-in and a trusted local provider factory supplied to the application. The stock application supplies no such factory. The checkpoint used only deterministic local generation fixtures, made zero paid API calls, and used cached model weights.
 
+## Resource containment
+
+The opt-in anonymous resource API runs on one application process with stable, private Linux storage. The default limits are 50 MiB of input, 1,000 pages, 64,000 extracted characters per page, 4 million extracted characters and 4,096 chunks per document. The pypdf worker has a 15-second wall deadline, a 10-second CPU soft limit, a 384 MiB virtual address-space limit and a 16 MiB output limit.
+
+SQLite reserves per-session and global logical capacity before costly work. Per-session defaults are eight documents, 100 MiB of PDF payload, 8 million extracted characters, 8,192 chunks and 8,192 vectors. Global defaults are 64 live sessions, 128 documents, 1 GiB of PDF payload, 32,768 chunks and 32,768 vectors. Upload, parser, embedding, indexing and query stages have separate concurrency limits. Recovery reconciles interrupted writes on startup and through the cleanup sweep. See [runtime configuration](docs/runtime-configuration.md#global-admission-and-storage-headroom).
+
 ## Verification and testing
 
-| R3.8 checkpoint verification | Result |
+| R4B.6 checkpoint verification | Fresh result |
+| --- | --- |
+| Backend | 651/651, zero skips. The full run includes six controlled process-crash cases. |
+| Integrated gate | 18/18 Chromium SSE checks across cold and warm runs. Local HTTPS security and live Uvicorn overload, cancellation and permit recovery passed. |
+| Contracts and tooling | Six unchanged OpenAPI profiles. Python 3.13.18 matched 141 active pins and passed pip check. Frontend typecheck, production build and offline evaluator self-test passed. |
+
+| R3.8 checkpoint verification (historical) | Result |
 | --- | --- |
 | Backend | 571/571 with zero skips in one fresh full run |
 | Browser | 36/36 Chromium SSE cases with five workers, and 8/8 frontend transition cases |
@@ -231,8 +243,8 @@ For frontend checks, run `npm run lint`, `npm run typecheck` and `npm run build`
 | R4A | Security foundation | COMPLETE |
 | R1 | Anonymous session management | COMPLETE |
 | R2 | Temporary resource storage | COMPLETE |
-| R3 | Anonymous runtime consolidation | R3.1?R3.7 complete. R3.8 local Git checkpoint verified. Host cleanup pending. |
-| R4B | Parser isolation and resource quotas | PENDING |
+| R3 | Anonymous runtime consolidation | COMPLETE. R3.8 integration, local Git checkpoint and cleanup verified. |
+| R4B | Parser isolation and resource quotas | Local integration and Git checkpoint verified. Disposable host cleanup pending. Public release remains gated. |
 | R5 | Traditional dense RAG optimization | PENDING |
 | R6 | Permanent research metrics | PENDING |
 | R7 | Frontend and dashboard | PENDING |
@@ -243,8 +255,8 @@ For frontend checks, run `npm run lint`, `npm run typecheck` and `npm run build`
 
 - Anonymous uploads, indexing, conversations, querying and generation remain opt-in. The browser currently shows the account-retirement transition. The anonymous workspace and dashboard are future R7 work.
 - The historical Chromium cancellation timestamp discrepancy remains unresolved. The local composite SSE gate passed, including browser EOF, byte integrity, ASGI and nginx completion, cleanup and persistence checks. Production browser release verification remains open.
-- Cleanup and cancellation coordination are scoped to one application process per session store. Blocking work can outlast cooperative cancellation. SQLite, Chroma and the filesystem retain separate transaction boundaries. Logical deletion does not guarantee forensic erasure.
-- pypdf extracts embedded text. Scanned pages without text require an OCR workflow outside the current baseline. Parser process isolation and aggregate resource quotas remain R4B work.
+- Cleanup and cancellation coordination require one application process per private Linux store. Blocking work can outlast cooperative cancellation and retains its permits until it drains. Power-loss durability and cross-store atomicity remain unverified. Logical deletion does not guarantee forensic erasure.
+- The PDF worker shares the application UID and filesystem and network namespaces. pypdf extracts embedded text. Scanned pages without text require a separate OCR workflow. Logical quotas count application payload and index units. Chroma files, SQLite WAL and temporary disk use can grow independently. The 256 MiB free-disk floor is an admission threshold. Use deployment-level hard disk quotas where required. See [PDF extraction limits](docs/runtime-configuration.md#pdf-extraction-limits) and [storage headroom](docs/runtime-configuration.md#global-admission-and-storage-headroom).
 - The production ingress, automated certificate renewal and public-release gates remain open.
 
 ## Repository layout
