@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from app.core.admission import UploadRoute, rejection
 from app.ownership import OwnerContext, denied, not_found
+from app.research.runtime import observed_route, report_admitted, report_rejection
 from app.sessions.authorization import authorize_session_upload, require_session_owner
 from app.sessions.quotas import QuotaExceeded
 from app.sessions.repository import SessionStoreUnavailable
@@ -20,6 +21,12 @@ from app.sessions.pdf_storage import DOCUMENT_ID
 
 
 class SessionUploadRoute(UploadRoute):
+    def get_route_handler(self):
+        original = super().get_route_handler()
+        if "POST" in self.methods and self.path.rsplit("/", 1)[-1] in {"upload", "upload-multi"}:
+            return observed_route(original, "upload")
+        return original
+
     async def authorize_upload(self, request, admission):
         return await authorize_session_upload(request)
 
@@ -28,6 +35,7 @@ class SessionUploadRoute(UploadRoute):
         disk = request.app.state.resource_admission.disk
         read = request.receive
         with admission.claim_owner(owner.owner_id), disk.reserve(gettempdir(), wire_bytes):
+            report_admitted()
             async with request.app.state.session_operations.register(owner) as operation:
                 request.state.upload_operation = operation
 
@@ -54,9 +62,10 @@ class SessionIndexRoute(APIRoute):
 
         async def admit(request):
             with request.app.state.resource_admission.index_request():
+                report_admitted()
                 return await original(request)
 
-        return admit
+        return observed_route(admit, "index")
 
 
 router = APIRouter(prefix="/session/documents", tags=["anonymous PDFs"], route_class=SessionUploadRoute)
@@ -96,6 +105,7 @@ async def _upload(request, files, *, partial):
         try:
             result = await storage.save(operation, file)
         except HTTPException as exc:
+            report_rejection(exc)
             if not partial or (not isinstance(exc, QuotaExceeded) and exc.status_code not in {400, 413, 415}):
                 raise
             results.append(BatchItem(error=exc.detail["code"]))

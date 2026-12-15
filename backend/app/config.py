@@ -151,6 +151,9 @@ class Settings(BaseSettings):
     anonymous_conversations_per_session: int = Field(100, ge=1, le=1000)
     anonymous_pdf_root: str | None = None
 
+    # Opt in by provisioning an independent private Linux directory.
+    research_metrics_root: str | None = None
+
     # CORS
     cors_origins: Annotated[List[str], NoDecode] = [
         "http://localhost:5173",

@@ -120,7 +120,17 @@ class SessionVectorIndex:
                 )
             return self._model.embed_documents(texts)
 
+    def _query_vector(self, question):
+        vectors = self._embed([question])
+        _check_embeddings(vectors, 1)
+        return vectors[0]
+
     async def embed_question(self, question):
+        from app.research.runtime import current_attempt
+
+        attempt = current_attempt.get()
+        if attempt is not None:
+            return await self.pdfs._io(attempt.timed_work, "query.embed_ms", self._query_vector, question)
         vectors = await self.pdfs._io(self._embed, [question])
         _check_embeddings(vectors, 1)
         return vectors[0]
@@ -288,6 +298,9 @@ class SessionVectorIndex:
                     return await self._index_locked(operation, identifier, disconnect)
 
     async def _index_locked(self, operation, identifier, disconnect):
+        from app.research.runtime import current_attempt
+
+        attempt = current_attempt.get()
         failure = "parse"
         reservation_started = False
         row = None
@@ -299,9 +312,23 @@ class SessionVectorIndex:
                 row = await self._state(operation, identifier, start=True, clock=self.clock)
                 vectors_may_exist = row["prior_vectors"]
                 await operation.checkpoint()
+                parse_start = attempt.duration_start("index.parse_ms") if attempt is not None else None
                 pages, page_count = await self._extract(row, operation, disconnect)
+                if attempt is not None:
+                    attempt.duration_end("index.parse_ms", parse_start)
             await operation.checkpoint()
-            chunks = await self.pdfs._io(self._chunks, pages, row["budget"])
+            if attempt is None:
+                chunks = await self.pdfs._io(self._chunks, pages, row["budget"])
+            else:
+                chunks = await self.pdfs._io(attempt.timed_work, "index.chunk_ms", self._chunks, pages, row["budget"])
+                publish_start = attempt.duration_start("index.publish_ms")
+            embed_elapsed = 0
+
+            def embed_batch(texts):
+                started = attempt.clock()
+                vectors = self._embed(texts)
+                return vectors, attempt.clock() - started
+
             failure = "index"
             scope = self._scope(await operation.checkpoint())
             collection = await self.pdfs._io(self._collection, scope, create=True)
@@ -317,8 +344,15 @@ class SessionVectorIndex:
                 texts = [chunk.page_content for chunk in batch]
                 async with self.admission.embedding.claim(operation.owner.owner_id, operation.cancelled):
                     await operation.checkpoint()
-                    vectors = await self.pdfs._io(self._embed, texts)
+                    if attempt is None:
+                        vectors = await self.pdfs._io(self._embed, texts)
+                    else:
+                        attempt.count("index.embed_ms", None)
+                        vectors, elapsed = await self.pdfs._io(embed_batch, texts)
+                        embed_elapsed += elapsed
                 _check_embeddings(vectors, len(batch))
+                if attempt is not None and start + len(batch) == len(chunks):
+                    attempt.count("index.embed_ms", embed_elapsed)
                 await operation.checkpoint()
                 metadata = [{"document_id": identifier, "owner_namespace": scope,
                              "index_version": FINGERPRINT, "page": chunk.metadata["page"], "chunk": start + i}
@@ -328,7 +362,10 @@ class SessionVectorIndex:
                                     embeddings=vectors, documents=texts, metadatas=metadata)
             await operation.checkpoint()
             await self.pdfs._io(self._verify, collection, scope, identifier, len(chunks), page_count, chunks)
-            return await self._state(operation, identifier, ready=(page_count, len(chunks)), clock=self.clock)
+            row = await self._state(operation, identifier, ready=(page_count, len(chunks)), clock=self.clock)
+            if attempt is not None:
+                attempt.duration_end("index.publish_ms", publish_start)
+            return row
         except asyncio.CancelledError:
             if reservation_started:
                 await self._cancel_index(operation, identifier, failure, vectors=vectors_may_exist)

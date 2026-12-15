@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from starlette.requests import ClientDisconnect
 
 from app.config import get_settings
+from app.research.runtime import observed_route, report_admitted, report_rejection
 from app.sessions.http import (clear_cookie, cookie_credential, csrf_token, error, issue_cookie,
                                require_csrf, require_empty_body)
 from app.sessions.repository import SessionCapacityReached, SessionCollision, SessionStoreUnavailable
@@ -28,6 +29,7 @@ class SessionRoute(APIRoute):
         async def guarded(request: Request):
             try:
                 with request.app.state.session_http_admission.claim():
+                    report_admitted()
                     await require_empty_body(request)
                     return await original(request)
             except (SessionStoreUnavailable, SessionCollision):
@@ -40,11 +42,12 @@ class SessionRoute(APIRoute):
                 exc = failure
             except Exception:
                 exc = error(500, "session_internal", "Session operation failed.")
+            report_rejection(exc)
             response = JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
             if isinstance(exc.detail, dict) and exc.detail.get("code") in {"session_invalid", "ambiguous_session_cookie"}:
                 clear_cookie(response)
             return response
-        return guarded
+        return observed_route(guarded, "session")
 
 
 router = APIRouter(route_class=SessionRoute)

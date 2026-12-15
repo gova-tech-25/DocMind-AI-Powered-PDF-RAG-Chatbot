@@ -73,6 +73,7 @@ def test_gate_and_openapi(api, monkeypatch):
 
     assert len(api.app.openapi()["paths"]) == 5
     assert not any(p.endswith("/conversations/{identifier}/query/stream") for p in api.app.openapi()["paths"])
+    assert not any(p.endswith("/metrics") for p in api.app.openapi()["paths"])
     monkeypatch.setattr(main._settings, "anonymous_query_enabled", True)
     with pytest.raises(RuntimeError, match="require conversations and private indexing"):
         main.create_application()
@@ -186,6 +187,136 @@ def test_actual_selected_minilm_chroma_and_replay(query_api, monkeypatch):
     assert events(send(api, session, root, request_id=request_id, question="Another question"))[-1]["code"] == "request_conflict"
     select(api, session, root, second)
     assert events(send(api, session, root, request_id=request_id))[-1]["code"] == "request_conflict"
+
+
+def test_retrieval_succeeds_while_research_store_is_unavailable(monkeypatch, request, tmp_path):
+    from app import main
+    from app.research.contract import Observation
+
+    inaccessible = tmp_path / "missing-research-directory"
+    monkeypatch.setattr(main._settings, "research_metrics_root", str(inaccessible))
+    api, _ = request.getfixturevalue("synthetic_query")
+    writer = api.app.state.research_metrics
+    assert writer.offer(Observation.new("query.embed_ms", "retrieval", 1))
+    session, _, root, doc = setup(api)
+    select(api, session, root, doc)
+    result = events(send(api, session, root))
+    assert [frame["type"] for frame in result] == ["start", "response", "complete"]
+    assert [row["document_id"] for row in result[1]["result"]["citations"]] == [doc]
+    assert len(table(api, "messages")) == 2
+    assert not inaccessible.exists()
+
+
+def test_temporary_query_metrics_are_owner_only_passive_and_replay_safe(synthetic_query):
+    api, _ = synthetic_query
+    session, token, root, document = setup(api)
+    select(api, session, root, document)
+    request_id = str(uuid4())
+    path = f"{root}/query/metrics"
+    metric_header = {"X-DocMind-Query-Id": request_id}
+    preflight = api.http.options(path, headers={
+        "Origin": "https://front.test", "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "X-DocMind-Query-Id",
+    })
+    assert preflight.status_code == 200
+    assert "x-docmind-query-id" in preflight.headers["access-control-allow-headers"].lower()
+    assert api.http.get(path, headers=metric_header).status_code == 404
+    assert events(send(api, session, root, request_id=request_id))[-1]["type"] == "complete"
+    response = api.http.get(path, headers=metric_header)
+    payload = response.json()
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    assert payload["mode"] == "retrieval" and payload["status"] == "complete"
+    assert payload["end_to_end_ms"] >= payload["first_response_ms"] >= 0
+    assert payload["evidence_retrieved"] == 1 and payload["generation_ms"] is None
+    assert payload["prompt_tokens"] is None and document not in response.text and request_id not in response.text
+    assert events(send(api, session, root, request_id=request_id))[-1]["replayed"]
+    assert api.http.get(path, headers=metric_header).json() == payload
+    api.http.cookies.clear()
+    create(api)
+    assert api.http.get(path, headers=metric_header).status_code == 404
+    api.http.cookies.clear()
+    headers = {**mutation_headers(session, token), **metric_header}
+    api.clock.advance(3599)
+    assert api.http.get(path, headers=headers).status_code == 200
+    assert api.http.get("/api/v1/session", headers=headers).json()["expires_at"] == session.json()["expires_at"]
+    api.clock.advance(1)
+    assert api.http.get(path, headers=headers).status_code == 401
+    assert not api.app.state.temporary_query_metrics.entries
+
+
+@pytest.mark.parametrize("kind", ["retrieval", "buffered", "native", "failed", "abstain"])
+def test_research_projection_preserves_query_outcome_and_replay(synthetic_query, kind, monkeypatch):
+    from app.research import runtime
+
+    api, _ = synthetic_query
+    observations = []
+    writer = type("Capture", (), {"offer": lambda self, row: observations.append(row)})()
+    monkeypatch.setattr(api.app.state, "research_metrics", writer)
+    quote = "Annual leave is ten days."
+    session, _, root, doc = setup(api, pages=(quote,))
+    assert {row.metric for row in observations} >= {
+        "index.parse_ms", "index.chunk_ms", "index.embed_ms", "index.publish_ms", "index.e2e_ms",
+    }
+    select(api, session, root, doc)
+    observations.clear()
+    now = 0
+    monkeypatch.setattr(runtime, "perf_counter_ns", lambda: now)
+
+    class Buffered:
+        async def ainvoke(self, prompt):
+            from langchain_core.messages import AIMessage
+            nonlocal now
+            now += 55_000_000
+            if kind == "failed":
+                raise ValueError("synthetic private exception")
+            payload = (json.dumps({"status": "insufficient_evidence", "excerpts": []})
+                       if kind == "abstain" else provider_payload(quote))
+            return AIMessage(content=payload)
+
+    class Native:
+        async def astream(self, prompt):
+            nonlocal now
+            now += 10_000_000
+            yield " "
+            now += 45_000_000
+            yield provider_payload(quote)
+
+    api.app.state.session_generation_enabled = True
+    api.app.state.session_query_provider_factory = Native if kind == "native" else Buffered
+    request_id = str(uuid4())
+    mode = "retrieval" if kind == "retrieval" else "generation"
+    result = events(send(api, session, root, request_id=request_id, mode=mode))
+    owner_metrics = api.http.get(root + "/query/metrics", headers={"X-DocMind-Query-Id": request_id}).json()
+    found = {(row.metric, row.cohort): row.bucket for row in observations}
+    assert len(found) == len(observations)
+    assert found[("query.evidence_retrieved_count", mode)] == 1
+    assert found[("operation.outcome", "query")] == (2 if kind == "failed" else 0)
+    assert found[("query.turn_commit", mode)] == (1 if kind == "failed" else 0)
+    if mode == "generation":
+        assert found[("query.evidence_in_prompt_count", "generation")] == 1
+        assert found[("query.evidence_kept_ratio", "generation")] == 5
+        assert found[("query.prompt_tokens", "estimated")] >= 1
+        assert owner_metrics["prompt_tokens"]["method"] == "estimated"
+        provider = "native" if kind == "native" else "buffered"
+        assert found[("query.provider_first_nonempty_ms", provider)] == (-1 if kind == "failed" else 5)
+    if kind == "failed":
+        assert ("query.output_tokens", "unavailable") in found
+        assert found[("query.first_response_ms", mode)] == -1
+        assert len(table(api, "messages")) == 0 and result[-1]["type"] == "error"
+        assert owner_metrics["status"] == "failed" and owner_metrics["output_tokens"] is None
+        return
+    assert found[("query.first_response_ms", mode)] == (0 if mode == "retrieval" else 5)
+    if mode == "generation":
+        assert ("query.output_tokens", "estimated") in found
+        assert ("query.validation_ms", "generation") in found
+        assert found[("query.answer_status", "generation")] == (4 if kind == "abstain" else 0)
+    assert result[-1]["type"] == "complete" and len(table(api, "messages")) == 2
+    observations.clear()
+    assert events(send(api, session, root, request_id=request_id, mode=mode))[-1]["replayed"]
+    assert {row.metric for row in observations} == {
+        "query.first_response_ms", "query.e2e_ms", "query.delivery", "operation.outcome", "admission.decision",
+    }
+    assert [row.bucket for row in observations if row.metric == "operation.outcome"] == [4]
 
 
 @pytest.mark.parametrize("failure,code", [
@@ -329,6 +460,9 @@ def test_duplicate_and_capacity_do_not_release_active_work(synthetic_query, monk
     session, _, root, doc = setup(api)
     select(api, session, root, doc)
     api.app.state.resource_admission.query.running = 1
+    observations = []
+    writer = type("Capture", (), {"offer": lambda self, row: observations.append(row)})()
+    monkeypatch.setattr(api.app.state, "research_metrics", writer)
     started, release = Event(), Event()
     original = index._embed
 
@@ -345,11 +479,17 @@ def test_duplicate_and_capacity_do_not_release_active_work(synthetic_query, monk
             assert started.wait(5)
             assert api.app.state.session_operations.active_count == 1
             assert events(send(api, session, root, request_id=request_id))[-1]["code"] == "query_in_flight"
+            with monkeypatch.context() as scoped:
+                scoped.setattr(api.app.state.session_operations, "max_operations", 1)
+                assert events(send(api, session, root))[-1]["code"] == "operation_capacity"
             assert events(send(api, session, root))[-1]["code"] == "query_capacity"
         finally:
             release.set()
         assert events(future.result(timeout=5))[-1]["type"] == "complete"
     assert api.app.state.session_operations.active_count == 0
+    assert sorted((row.cohort, row.bucket) for row in observations if row.metric == "admission.rejection") == [
+        ("query", 1), ("query", 4), ("session", 0),
+    ]
 
 
 async def asgi_query(api, session, token, root, request_id, trigger, *, mode="retrieval"):
@@ -381,11 +521,14 @@ async def asgi_query(api, session, token, root, request_id, trigger, *, mode="re
 
 
 @pytest.mark.parametrize("boundary", ["start", "response"])
-def test_disconnect_before_and_after_commit(synthetic_query, boundary):
+def test_disconnect_before_and_after_commit(synthetic_query, boundary, monkeypatch):
     api, _ = synthetic_query
     session, token, root, doc = setup(api)
     select(api, session, root, doc)
     request_id = str(uuid4())
+    observations = []
+    writer = type("Capture", (), {"offer": lambda self, row: observations.append(row)})()
+    monkeypatch.setattr(api.app.state, "research_metrics", writer)
 
     async def interrupt(frame, disconnect):
         if frame["type"] == boundary:
@@ -396,6 +539,11 @@ def test_disconnect_before_and_after_commit(synthetic_query, boundary):
     assert result[-1]["type"] == boundary
     assert api.app.state.session_operations.active_count == 0
     assert len(table(api, "messages")) == (0 if boundary == "start" else 2)
+    assert [row.bucket for row in observations if row.metric == "operation.outcome"] == [1]
+    assert [row.bucket for row in observations if row.metric == "query.delivery"] == [1]
+    assert [row.bucket for row in observations if row.metric == "query.turn_commit"] == (
+        [] if boundary == "start" else [0]
+    )
     recovered = events(send(api, session, root, request_id=request_id, question="Synthetic question"))
     assert recovered[-1]["type"] == "complete"
     assert recovered[-1]["replayed"] == (boundary == "response")

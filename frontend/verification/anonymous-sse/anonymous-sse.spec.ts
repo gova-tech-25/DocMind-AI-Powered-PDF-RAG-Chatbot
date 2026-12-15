@@ -211,6 +211,16 @@ test('trusted browser request completes, preserves selected evidence, and restor
   expect(answer.events[2].turn).toMatchObject([{ role: 'user' }, { role: 'assistant' }]);
   expect(sends).toBe(1);
   await proveTransport(page, testInfo, a, id, answer, response, 'complete', diagnostic);
+  const metrics = await page.evaluate(async ({ path, requestId }) => {
+    const reply = await fetch(path + '/query/metrics', { headers: { 'X-DocMind-Query-Id': requestId } });
+    return { status: reply.status, cache: reply.headers.get('cache-control'), data: await reply.json() };
+  }, { path: a.path, requestId: id });
+  expect(metrics).toMatchObject({ status: 200, cache: 'no-store', data: {
+    version: 1, mode: 'retrieval', status: 'complete', delivery: 'complete',
+    evidence_retrieved: 1, generation_ms: null, prompt_tokens: null,
+  } });
+  expect(metrics.data.end_to_end_ms).toBeGreaterThanOrEqual(metrics.data.first_response_ms);
+  expect(JSON.stringify(metrics.data)).not.toContain(id);
   await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
   await page.reload();
   await page.waitForFunction(() => Boolean(window.verification));

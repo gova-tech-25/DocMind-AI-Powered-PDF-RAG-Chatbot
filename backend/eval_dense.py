@@ -349,20 +349,7 @@ def compare_runs(reference, repeat):
     return {"rankings_compared": comparisons, "equivalent_duplicate_ties": tied}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    action = parser.add_mutually_exclusive_group(required=True)
-    action.add_argument("--out", type=Path, help="Write a new JSON evidence file")
-    action.add_argument("--compare", type=Path, nargs=2, metavar=("REFERENCE", "REPEAT"),
-                        help="Verify two independent runs, excluding latency samples")
-    parser.add_argument("--trials", type=int, choices=range(1, 6), default=2)
-    args = parser.parse_args()
-    if args.compare:
-        print(json.dumps(compare_runs(*(json.loads(path.read_bytes()) for path in args.compare)), indent=2))
-        return
-    output = args.out.resolve()
-    if output.exists():
-        parser.error("Output already exists. Choose a new evidence path.")
+def evaluate_disposable(trials):
     dataset = json.loads(DATASET.read_bytes())
     original = Path.cwd()
     with TemporaryDirectory(prefix="docmind-dense-") as workspace:
@@ -378,9 +365,26 @@ def main():
         os.environ.setdefault("OMP_NUM_THREADS", "2")
         os.environ.setdefault("MKL_NUM_THREADS", "2")
         try:
-            result = asyncio.run(evaluate(dataset, args.trials))
+            return asyncio.run(evaluate(dataset, trials))
         finally:
             os.chdir(original)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--out", type=Path, help="Write a new JSON evidence file")
+    action.add_argument("--compare", type=Path, nargs=2, metavar=("REFERENCE", "REPEAT"),
+                        help="Verify two independent runs, excluding latency samples")
+    parser.add_argument("--trials", type=int, choices=range(1, 6), default=2)
+    args = parser.parse_args()
+    if args.compare:
+        print(json.dumps(compare_runs(*(json.loads(path.read_bytes()) for path in args.compare)), indent=2))
+        return
+    output = args.out.resolve()
+    if output.exists():
+        parser.error("Output already exists. Choose a new evidence path.")
+    result = evaluate_disposable(args.trials)
     with output.open("x", encoding="utf-8", newline="\n") as stream:
         json.dump(result, stream, ensure_ascii=False, indent=2, sort_keys=True)
         stream.write("\n")

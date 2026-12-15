@@ -94,13 +94,14 @@ class BudgetedContext:
     usage: ContextUsage
     counter: EstimatedCounter | LocalChatCounter
 
-    def check_output(self, text: str) -> None:
+    def check_output(self, text: str) -> int:
         try:
             count = self.counter.output(text)
         except Exception:
             raise ContextBudgetError("generation_context_unavailable") from None
         if count > self.usage.reserved_output_tokens:
             raise ContextBudgetError("generation_output_limit")
+        return count
 
 
 def provider_profile(provider, profiles: dict[str, GenerationContextProfile]) -> GenerationContextProfile:

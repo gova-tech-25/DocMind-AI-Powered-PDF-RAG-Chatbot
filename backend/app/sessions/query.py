@@ -9,6 +9,7 @@ from dataclasses import asdict
 from anyio import CancelScope, fail_after
 from fastapi import HTTPException
 
+from app.research.runtime import current_attempt
 from app.services import llm_service
 from app.services.context_budget import ContextBudgetError
 from app.services.grounded_answer import InvalidGroundedAnswer, insufficient_answer, validate_selected_answer
@@ -46,6 +47,16 @@ def _eligible(snapshot):
         raise error(409, "selection_limit", "The selected indexes are too large for one query.")
 
 
+def _check_and_count_output(context, answer, raw):
+    count = context.check_output(answer)
+    if answer == raw:
+        return count
+    try:
+        return context.counter.output(raw)
+    except Exception:
+        return None
+
+
 class SessionQueries:
     def __init__(self, *, admission, generation_timeout, context_profiles=None):
         self._active = set()
@@ -67,6 +78,7 @@ class SessionQueries:
     async def _answer(self, operation, factory, question, history, evidence, *, worker, authorize_prompt):
         if not evidence:
             return insufficient_answer(), None, None
+        attempt = current_attempt.get()
         scope = CancelScope()
 
         async def stop_on_termination():
@@ -78,22 +90,50 @@ class SessionQueries:
             with scope:
                 with fail_after(self.generation_timeout):
                     provider = factory()
-                    prepared = await worker(llm_service.prepare_selected_answer, question, history, evidence,
-                                            provider, self.context_profiles)
+                    arguments = (question, history, evidence, provider, self.context_profiles)
+                    if attempt is None:
+                        prepared = await worker(llm_service.prepare_selected_answer, *arguments)
+                    else:
+                        prepared = await worker(attempt.timed_work, "query.context_ms",
+                                                llm_service.prepare_selected_answer, *arguments)
+                        retained = prepared.context.usage.included_evidence
+                        attempt.count("query.evidence_in_prompt_count", retained)
+                        attempt.count("query.evidence_kept_ratio", retained / len(evidence))
                     await authorize_prompt()
                     delivery = llm_service.streaming_mode(prepared)
                     pieces, length = [], 0
+                    first_output = True
+                    if attempt is not None:
+                        usage = prepared.context.usage
+                        method = "exact_local" if usage.counting == "exact" else "estimated"
+                        attempt.tokens("query.prompt_tokens", usage.input_tokens, method)
+                        attempt.tokens("query.output_tokens")
+                        generation_start = attempt.duration_start("query.generation_ms")
+                        attempt.count("query.provider_first_nonempty_ms", None, delivery)
                     async with aclosing(llm_service.stream_answer_text(prepared, native=delivery == "native")) as stream:
                         async for text in stream:
                             length += len(text)
                             if length > MAX_ANSWER or "\0" in text:
                                 raise ProviderUnavailable("Generation output exceeds the supported bounds.")
+                            if attempt is not None and first_output and text and not text.isspace():
+                                attempt.duration_end("query.provider_first_nonempty_ms", generation_start, delivery)
+                                first_output = False
                             pieces.append(text)
-                    answer = "".join(pieces).strip()
+                    if attempt is not None:
+                        attempt.duration_end("query.generation_ms", generation_start)
+                        validation_start = attempt.duration_start("query.validation_ms")
+                    raw_answer = "".join(pieces)
+                    answer = raw_answer.strip()
                     if not answer:
                         raise ProviderUnavailable("Generation returned no text.")
-                    await worker(prepared.context.check_output, answer)
-                    return validate_selected_answer(answer, prepared.evidence), delivery, prepared.context.usage
+                    output_count = await worker(_check_and_count_output, prepared.context, answer, raw_answer)
+                    if attempt is not None:
+                        if output_count is not None:
+                            attempt.tokens("query.output_tokens", output_count, method)
+                    grounded = validate_selected_answer(answer, prepared.evidence)
+                    if attempt is not None:
+                        attempt.duration_end("query.validation_ms", validation_start)
+                    return grounded, delivery, prepared.context.usage
             await operation.checkpoint()
             raise QueryCancelled()
         except (TimeoutError, HTTPException, QueryCancelled, ContextBudgetError, InvalidGroundedAnswer):
@@ -106,6 +146,7 @@ class SessionQueries:
                 await watcher
 
     async def _execute(self, app, operation, conversation, request_id, question, mode, cancelled, snapshot):
+        attempt = current_attempt.get()
         sessions = app.state
         messages, selections = sessions.session_messages, sessions.session_selections
         owner = await operation.checkpoint()
@@ -119,19 +160,31 @@ class SessionQueries:
             if len(saved) != 2 or query is None or query["request"] != request_fingerprint:
                 raise ResourceConflict()
             _eligible(snapshot)
+            if attempt is not None:
+                attempt.replayed = True
             return saved, True
+        if attempt is not None:
+            attempt.commit = "no_commit"
         _eligible(snapshot)
         history = await messages.recent_questions(owner, conversation) if mode == "generation" else []
         async with self.admission.embedding.claim(owner.owner_id, operation.cancelled):
             await operation.checkpoint()
+            if attempt is not None:
+                attempt.count("query.embed_ms", None)
             vector = await sessions.session_index.embed_question(question)
         owner = await operation.checkpoint()
         if await selections.snapshot(owner, conversation) != snapshot:
             raise error(409, "selection_changed", "The selected documents changed during this request.")
+        retrieve_start = attempt.duration_start("query.retrieve_ms") if attempt is not None else None
+        if attempt is not None:
+            attempt.count("query.evidence_retrieved_count", None)
         result = await sessions.session_index.probe(operation, conversation, vector, limit=TOP_K, snapshot=snapshot)
         owner = await operation.checkpoint()
         evidence = await sessions.session_index.pdfs._io(
             sessions.session_index.rank, owner, snapshot, result, limit=TOP_K)
+        if attempt is not None:
+            attempt.duration_end("query.retrieve_ms", retrieve_start)
+            attempt.count("query.evidence_retrieved_count", len(evidence))
         await operation.checkpoint()
         if await selections.snapshot(owner, conversation) != snapshot:
             raise error(409, "selection_changed", "The selected documents changed during this request.")
@@ -156,8 +209,12 @@ class SessionQueries:
                 worker=sessions.session_index.pdfs._io, authorize_prompt=authorize_prompt)
             answer, citations = generated.text, generated.sources
             generation_status = generated.status
+            if attempt is not None:
+                attempt.answered = generation_status
             content = answer
         else:
+            if attempt is not None:
+                attempt.count("query.retrieval_outcome", "evidence" if evidence else "no_evidence")
             citations = [item.citation() for item in evidence]
             passages = [asdict(item) for item in evidence]
             content = "\n\n".join(f"[{item.source_id}] {item.text}" for item in evidence) or "No passages retrieved."
@@ -189,16 +246,28 @@ class SessionQueries:
         # Join any started SQLite write. The worker checks disconnect again immediately
         # before releasing the savepoint. Authorization and selection are checked in SQL.
         with CancelScope(shield=True):
-            saved = await messages.save_turn(
-                owner, conversation, request_id, question=question, answer=content, citations=citations,
-                query_state=query, selection_guard=selection_guard, commit_guard=commit_guard)
+            if attempt is not None:
+                attempt.commit = "unknown"
+            try:
+                saved = await messages.save_turn(
+                    owner, conversation, request_id, question=question, answer=content, citations=citations,
+                    query_state=query, selection_guard=selection_guard, commit_guard=commit_guard)
+            except (QueryCancelled, HTTPException, ResourceConflict):
+                if attempt is not None:
+                    attempt.commit = "no_commit"
+                raise
+            if attempt is not None:
+                attempt.commit = "committed"
         return saved, False
 
     async def events(self, app, owner, conversation, request_id, question, mode, cancelled):
+        attempt = current_attempt.get()
         def event(kind, **data):
             return {"type": kind, "request_id": request_id, "mode": mode, **data}
 
         def failure(code, message):
+            if attempt is not None:
+                attempt.classify(code)
             return event("error", code=code, message=message)
 
         try:
@@ -206,6 +275,8 @@ class SessionQueries:
                 async with app.state.session_operations.register(owner) as operation:
                     async with self.admission.query.claim(owner.owner_id, operation.cancelled):
                         await operation.checkpoint()
+                        if attempt is not None:
+                            attempt.admitted()
                         yield event("start")
                         selections = app.state.session_selections
                         snapshot = await selections.snapshot(await operation.checkpoint(), conversation)

@@ -36,7 +36,7 @@ class SessionOperation:
 
 
 class OperationCoordinator:
-    def __init__(self, authorizer, *, max_operations=128, max_per_owner=8, poll_seconds=1):
+    def __init__(self, authorizer, *, max_operations=128, max_per_owner=8, poll_seconds=1, on_terminal=None):
         if (type(max_operations) is not int or type(max_per_owner) is not int
                 or not 1 <= max_per_owner <= max_operations <= 1024 or not 0.05 <= poll_seconds <= 60):
             raise ValueError("Use bounded operation coordination settings.")
@@ -44,6 +44,7 @@ class OperationCoordinator:
         self.max_operations = max_operations
         self.max_per_owner = max_per_owner
         self.poll_seconds = poll_seconds
+        self.on_terminal = on_terminal
         self._operations = set()
         self._available = asyncio.Event()
         self._closed = False
@@ -81,6 +82,8 @@ class OperationCoordinator:
 
     def terminate(self, owner_id):
         """Called on the event loop after a durable terminal transition."""
+        if self.on_terminal is not None:
+            self.on_terminal(owner_id)
         for operation in tuple(self._operations):
             if operation.owner.owner_id == owner_id and not operation.cancelled.is_set():
                 operation.cancelled.set()

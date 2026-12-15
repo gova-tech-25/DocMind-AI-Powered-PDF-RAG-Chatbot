@@ -18,6 +18,7 @@ from app.config import get_settings
 from app.core.admission import RequestBodyLimitMiddleware, UploadAdmission
 from app.core.resource_admission import ResourceAdmission, private_runtime_lease
 from app.database import close_database, init_database
+from app.research.writer import ResearchWriter
 from app.services.llm_service import warm_prompt_templates
 from app.services.provider_config import ProviderUnavailable
 from app.services.rag_service import get_embeddings
@@ -77,6 +78,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     warmup = None
     lifecycle = None
     index = None
+    research = None
+    app.state.research_metrics = None
     leases = ExitStack()
     app.state.private_storage_leases = leases
     storage = AsyncExitStack()
@@ -125,9 +128,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         service = app.state.anonymous_sessions
         vectors = VectorCleanup(pdfs, index)
         recovery = await reconcile_startup(pdfs, vectors)
+        temporary_metrics = getattr(app.state, "temporary_query_metrics", None)
         operations = OperationCoordinator(SessionAuthorizer(service,_settings),
             max_operations=_settings.anonymous_session_operation_limit,
-            poll_seconds=_settings.anonymous_session_operation_poll_seconds)
+            poll_seconds=_settings.anonymous_session_operation_poll_seconds,
+            on_terminal=temporary_metrics.clear_owner if temporary_metrics is not None else None)
         service.on_terminal = operations.terminate
         handlers = (PDFCleanup(pdfs), vectors)
         lifecycle = SessionLifecycle(service,operations,
@@ -145,20 +150,36 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         await lifecycle.start()
         app.state.embedding_status = "warming_up"
         warmup = asyncio.create_task(_warm_embeddings(app))
+        if _settings.research_metrics_root is not None:
+            research = ResearchWriter(Path(_settings.research_metrics_root), protected=(
+                repository.path.parent, pdfs.root, Path(_settings.upload_dir), Path(_settings.chroma_persist_dir),
+            ))
+            try:
+                research.start()
+            except RuntimeError:
+                logger.warning("Research persistence could not start; RAG continues")
+            else:
+                app.state.research_metrics = research
         yield
     finally:
+        if research is not None:
+            research.stop()
         try:
-            if lifecycle is not None:
-                await lifecycle.stop()
+            try:
+                if lifecycle is not None:
+                    await lifecycle.stop()
+            finally:
+                if warmup is not None:
+                    warmup.cancel()
+                    await asyncio.wait({warmup}, timeout=_settings.anonymous_session_drain_seconds)
+                if (lifecycle is None or lifecycle.idle) and (warmup is None or warmup.done()):
+                    await _close_when_idle(storage, lifecycle, warmup)
+                else:
+                    logger.warning("Anonymous shutdown retained storage while work drains")
+                    app.state.pending_storage_close = asyncio.create_task(_close_when_idle(storage, lifecycle, warmup))
         finally:
-            if warmup is not None:
-                warmup.cancel()
-                await asyncio.wait({warmup}, timeout=_settings.anonymous_session_drain_seconds)
-            if (lifecycle is None or lifecycle.idle) and (warmup is None or warmup.done()):
-                await _close_when_idle(storage, lifecycle, warmup)
-            else:
-                logger.warning("Anonymous shutdown retained storage while work drains")
-                app.state.pending_storage_close = asyncio.create_task(_close_when_idle(storage, lifecycle, warmup))
+            if research is not None:
+                await research.wait()
 
 
 def create_application(*, anonymous_local_provider_factory=None) -> FastAPI:
@@ -211,6 +232,7 @@ def create_application(*, anonymous_local_provider_factory=None) -> FastAPI:
         app.include_router(session_conversations, prefix=_settings.api_v1_prefix)
     if _settings.anonymous_query_enabled:
         from app.api.v1.session_query import router as session_query
+        from app.research.session_metrics import TemporaryQueryMetrics
         from app.sessions.query import SessionQueries
 
         app.state.session_queries = SessionQueries(
@@ -220,6 +242,8 @@ def create_application(*, anonymous_local_provider_factory=None) -> FastAPI:
         )
         app.state.session_generation_enabled = _settings.anonymous_generation_enabled
         app.state.session_query_provider_factory = anonymous_local_provider_factory
+        app.state.temporary_query_metrics = TemporaryQueryMetrics(
+            max_age=min(3600, _settings.anonymous_session_inactivity_seconds))
         app.include_router(session_query, prefix=_settings.api_v1_prefix)
     if _settings.anonymous_pdf_enabled:
         from app.api.v1.session_documents import router as session_documents

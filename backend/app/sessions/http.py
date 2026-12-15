@@ -22,6 +22,7 @@ from app.sessions.service import credential_digest
 HTTPS_COOKIE = "__Host-docmind_session"
 LOCAL_COOKIE = "docmind_session_local"
 CSRF_HEADER = "X-DocMind-CSRF"
+QUERY_METRICS_HEADER = "X-DocMind-Query-Id"
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
@@ -166,7 +167,8 @@ class SessionBoundaryMiddleware:
             methods.extend(["PATCH", "PUT"])
         self.cors = CORSMiddleware(self._without_parent_cors, allow_origins=settings.anonymous_session_allowed_origins,
                                    allow_credentials=True, allow_methods=methods,
-                                   allow_headers=[CSRF_HEADER], max_age=0)
+                                   allow_headers=[CSRF_HEADER, QUERY_METRICS_HEADER] if settings.anonymous_query_enabled
+                                   else [CSRF_HEADER], max_age=0)
 
     async def _without_parent_cors(self, scope, receive, send):
         async def filtered(message):

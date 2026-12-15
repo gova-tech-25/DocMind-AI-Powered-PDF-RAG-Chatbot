@@ -10,6 +10,7 @@ from threading import BoundedSemaphore, Lock
 
 from anyio import CancelScope
 from fastapi import HTTPException
+from app.research.runtime import current_attempt
 
 
 class ResourceOverload(HTTPException):
@@ -75,6 +76,10 @@ class AdmissionPool:
             else:
                 self._pending.remove(entry)
             if isinstance(exc, TimeoutError):
+                attempt = current_attempt.get()
+                if attempt is not None:
+                    attempt.reject({"parser": "parse", "embedding": "embed"}.get(self.stage, self.stage),
+                                   "wait_timeout")
                 raise self._overload() from None
             raise
         finally:
