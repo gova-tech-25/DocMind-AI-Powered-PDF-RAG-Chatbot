@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-_llm_cache: dict[str, BaseLanguageModel] = {}
+_llm_cache: dict[tuple[str, bool], BaseLanguageModel] = {}
 
 _CITATION = re.compile(r"\[\s*(S[0-9]+)\s*\]", re.IGNORECASE)
 
@@ -79,11 +79,12 @@ class PreparedAnswer:
     context: BudgetedContext | None = None
 
 
-def get_llm(provider: str | None = None) -> "BaseLanguageModel":
+def get_llm(provider: str | None = None, *, benchmark: bool = False) -> "BaseLanguageModel":
     """Return the explicitly chosen adapter, without provider fallback."""
     config = get_provider_config(provider)
-    if config.name in _llm_cache:
-        return _llm_cache[config.name]
+    key = (config.name, benchmark)
+    if key in _llm_cache:
+        return _llm_cache[key]
 
     try:
         if config.name == "gemini":
@@ -91,14 +92,16 @@ def get_llm(provider: str | None = None) -> "BaseLanguageModel":
 
             llm = ChatGoogleGenerativeAI(
                 model=config.model, google_api_key=config.credential,
-                vertexai=False, temperature=0.2, streaming=True,
+                vertexai=False, temperature=0.2, streaming=not benchmark,
+                **({"max_output_tokens": 1024, "max_retries": 1, "timeout": 15} if benchmark else {}),
             )
         elif config.name == "groq":
             from langchain_groq import ChatGroq
 
             llm = ChatGroq(
                 model=config.model, api_key=config.credential,
-                base_url="https://api.groq.com/openai/v1", temperature=0.2, streaming=True,
+                base_url="https://api.groq.com", temperature=0.2, streaming=not benchmark,
+                **({"max_tokens": 1024, "max_retries": 0, "timeout": 15} if benchmark else {}),
             )
         elif config.name == "ollama":
             from langchain_community.llms import Ollama
@@ -119,7 +122,7 @@ def get_llm(provider: str | None = None) -> "BaseLanguageModel":
         logger.warning("Could not initialize {} adapter ({})", config.name, type(exc).__name__)
         raise ProviderUnavailable(f"The configured {config.name} adapter could not start.") from None
 
-    _llm_cache[config.name] = llm
+    _llm_cache[key] = llm
     return llm
 
 

@@ -9,12 +9,28 @@ from app.services import llm_service, provider_config
 
 @pytest.fixture
 def settings(monkeypatch):
-    config = Settings(secret_key="s" * 48)
+    config = Settings(
+    _env_file=None,
+    secret_key="s" * 48,
+    llm_provider="gemini",
+    gemini_model=None,
+    gemini_api_key=None,
+    llm_metadata_probes=False,
+)
     monkeypatch.setattr(provider_config, "get_settings", lambda: config)
     monkeypatch.setattr(provider_config, "_metadata_cache", {})
     monkeypatch.setattr(llm_service, "_llm_cache", {})
     return config
 
+def test_groq_adapter_uses_correct_api_base_url(settings):
+    settings.groq_api_key = "test-credential"
+    settings.groq_model = "test-groq-model"
+
+    adapter = llm_service.get_llm("groq")
+
+    assert str(
+        adapter.async_client._client.base_url
+    ).rstrip("/") == "https://api.groq.com"
 
 def test_selected_provider_does_not_fall_back(settings):
     settings.llm_provider = "ollama"
