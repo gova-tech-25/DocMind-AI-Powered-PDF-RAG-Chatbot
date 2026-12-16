@@ -1,163 +1,174 @@
-# DocMind — AI-Powered PDF RAG Chatbot
+<h1 align="center">DocMind</h1>
 
-A privacy-oriented document intelligence system using anonymous sessions, local embeddings, temporary document storage and retrieval-augmented generation.
+<p align="center"><strong>Ask questions about your PDFs and trace the answers back to the page.</strong></p>
 
-**V1 is under active development.** The anonymous backend passed controlled local integration verification. The frontend shows the account-retirement transition, and anonymous resource routes are opt-in for local verification. Public deployment remains outside the verified scope.
+<p align="center">DocMind V1 is a privacy-conscious PDF workspace and a reproducible baseline for traditional dense retrieval-augmented generation (RAG).</p>
 
-## Contents
+<p align="center">
+  <img src="https://img.shields.io/badge/V1-v1.0.0-0F766E" alt="V1 local checkpoint v1.0.0">
+  <img src="https://img.shields.io/badge/Retrieval-Dense%20Top--4-0F766E" alt="Dense retrieval, Top-K four">
+  <img src="https://img.shields.io/badge/Frontend-React-334155" alt="React frontend">
+  <img src="https://img.shields.io/badge/Backend-FastAPI-334155" alt="FastAPI backend">
+</p>
 
-- [Overview and capabilities](#overview-and-capabilities)
-- [Architecture](#architecture)
-- [RAG pipeline](#rag-pipeline)
-- [Session lifecycle](#session-lifecycle)
-- [Technology stack](#technology-stack)
-- [Local development](#local-development)
-- [Verification and testing](#verification-and-testing)
-- [Research direction and roadmap](#research-direction-and-roadmap)
-- [Known limitations](#known-limitations)
-- [Repository layout](#repository-layout)
+<p align="center">
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#research-and-performance">Benchmarks</a>
+</p>
 
-## Overview and capabilities
+> **V1 release status** Approved for controlled local retrieval-only use over trusted loopback HTTPS. Public deployment remains blocked. `v1.0.0` is a local Git tag. [Deployment readiness](docs/R9-READINESS.md)
 
-DocMind retrieves relevant passages from uploaded PDFs and returns page references. Retrieval-augmented generation (RAG) gives an optional model bounded evidence from the selected documents so readers can check the answer against the source. Retrieval-only mode returns the evidence directly.
+## Overview
 
-DocMind uses temporary document workspaces. An explicit anonymous session gives a visitor a private place to work without creating a long-lived account. Expiration and revocation bound access, and cleanup removes session resources asynchronously. Local embeddings keep document and query vectors on the host and reduce reliance on external inference services.
+Finding an answer across several PDFs often means manually checking each document and page. DocMind indexes uploaded PDFs, searches the documents you select, and returns relevant passages with page-level citations. Visitors work in temporary anonymous sessions, and the default retrieval path runs on local embeddings without a generation service.
 
-| Verified anonymous backend capability | Behavior |
+V1 also provides the control for future retrieval research. Frozen fixtures, explicit relevance judgments and separate retrieval and generation measurements make it possible to compare changes without conflating search quality with answer quality.
+
+## Key features
+
+| Capability | What V1 delivers |
 | --- | --- |
-| Session access | Explicit creation, a server-issued secure cookie over HTTPS, exact Origin checks and CSRF protection for existing-session mutations. An active session can be restored after browser refresh or an application restart with its storage retained. |
-| PDFs and indexing | Upload multiple owner-scoped PDFs. An explicit indexing request extracts page text, chunks it, computes local MiniLM embeddings and verifies the private Chroma index before the document becomes READY. |
-| Conversations | A session can hold multiple temporary conversations, each with its own ordered selection of documents. |
-| Query and persistence | Dense retrieval searches eligible selected documents. Retrieval-only mode is the default. Optional trusted local generation uses checked evidence and validated citation IDs. SSE delivers responses with original page references after the completed turn is saved atomically in SQLite. Matching completed requests can be replayed. |
-| Resource lifecycle | Inactivity expiry or Clear Session cuts off access. The durable cleanup worker drains operations, removes owned resources, retries failed obligations and resumes interrupted work after restart. |
+| Anonymous workspace | Start without an account, restore an active session after refresh, and end it explicitly. Automatic expiry cuts off access and starts cleanup. |
+| PDF management | Upload multiple PDFs, index them, and select the ready documents for each conversation. Local MiniLM embeddings drive semantic search within that selection. |
+| Evidence and answers | Retrieval-only responses show passages directly. An optional trusted local generator can use budgeted evidence and return validated excerpts with document and page citations. |
+| Conversations and metrics | Server-sent events (SSE) deliver chat results. Per-query panels expose available latency, evidence and token measurements to the session owner. |
+| Research analytics | The optional dashboard presents suppressed weekly aggregates and approved benchmark summaries. Frozen fixtures support controlled retrieval and generation evaluation. |
 
-The anonymous workflow is available through the opted-in backend API and was verified through local browser integration harnesses. The React frontend shows the account-retirement transition.
+## Screenshots
+
+Existing local verification captures use synthetic or approved benchmark fixtures.
+
+**Chat and page citations**
+
+<p align="center">
+  <img src="docs/assets/r74-desktop.png" width="900" alt="DocMind conversation workspace with selected documents, retrieved passages and page citations">
+</p>
+
+**PDF management and document selection**
+
+<p align="center">
+  <img src="docs/assets/r73-desktop.png" width="900" alt="DocMind document management with PDF upload, processing status and query selection controls">
+</p>
+
+<details>
+<summary><strong>Research analytics dashboard</strong></summary>
+
+<p align="center">
+  <img src="docs/assets/r76-desktop.png" width="900" alt="DocMind analytics dashboard with sealed weekly aggregates, latency distributions and versioned benchmark results">
+</p>
+
+</details>
 
 ## Architecture
 
-Docker Compose runs the FastAPI backend and the React transition shell served by nginx. Backend traffic stays on the private Compose network. The trusted HTTPS overlay binds ingress to loopback and supplies the exact nginx proxy address. Anonymous cookie, Origin, CSRF and request-admission checks run before expensive resource work.
-
 ```mermaid
-flowchart LR
-    Browser["React transition shell"] --> Ingress["Loopback nginx"]
-    Client["Opt-in anonymous API client"] --> Ingress
-    Ingress --> API["FastAPI session and resource API"]
-    API --> Metadata["Private SQLite: sessions, turns and cleanup journal"]
-    API --> PDFs["Private PDF filesystem"]
-    PDFs --> Index["pypdf and pinned local MiniLM"]
-    Index --> Vectors["Owner-scoped Chroma"]
-    Vectors --> Retrieval["Selected-document retrieval"]
-    Retrieval --> Turns["Verified SQLite turn commit"]
-    Retrieval --> Local["Optional trusted local generation"]
-    Local --> Turns
-    Turns --> Stream["SSE response and completion"]
-    Stream --> Client
-    Metadata --> Cleanup["Durable cleanup and restart recovery"]
-    Cleanup --> PDFs
-    Cleanup --> Vectors
+flowchart TB
+    UI["React workspace and analytics"] <-->|"HTTPS and SSE"| Edge["Loopback nginx"]
+    Edge <--> API["FastAPI session and resource API"]
+    API --> Session["Private SQLite sessions, turns and cleanup"]
+    API --> PDF["Session-owned PDFs"]
+    PDF --> Worker["Isolated pypdf worker and chunking"]
+    Worker --> Embed["Local MiniLM embeddings"]
+    API --> Search["Selected-document dense retrieval"]
+    Search --> Embed
+    Embed --> Vectors["Owner-scoped Chroma"]
+    Search -->|"Searches"| Vectors
+    Search -->|"Optional"| Gen["Trusted local generation and citation validation"]
+    Gen --> Session
+    API -.-> Writer["Optional bounded research writer"]
+    Writer --> Research["Separate research SQLite"]
+    API -.-> Adapter["Opt-in read-only analytics adapter"]
+    Adapter --> Socket["Private Unix-socket metrics API"]
+    Socket --> Research
 ```
 
-Account routes, JWT sessions, the application WebSocket route and its ticket store, MongoDB, Beanie, PyMongo and Redis have been retired from the active backend. Existing account storage and historical volumes remain preserved. Uvicorn and other installed dependencies can still use their own WebSocket libraries. The planned anonymous workspace belongs to R7. The current UI shows the transition notice and clears old account credentials from browser storage.
+The standard Compose profile keeps the backend private and the analytics adapter off. When explicitly configured, the adapter can read sealed weekly aggregates and approved benchmark summaries through the private socket. Per-query metrics stay within the visitor's session. [Runtime configuration](docs/runtime-configuration.md) · [Analytics contract](docs/R76-REPORT.md)
 
 ## RAG pipeline
 
 ```mermaid
 flowchart TD
-    Upload["Upload PDF to the owned private store"] --> Index["Explicit index request"]
-    Index --> Extract["Extract text per original PDF page"]
-    Extract --> Split["Split text without crossing page boundaries"]
-    Split --> Encode["Embed locally with MiniLM"]
-    Encode --> Store["Write and verify owned Chroma records"]
-    Store --> Publish["Publish READY in SQLite"]
+    subgraph Ingest["1. Index the PDF"]
+        Upload["Upload PDF"] --> Extract["Extract text in a bounded worker"]
+        Extract --> Chunk["Split within original page boundaries"]
+        Chunk --> Vectorize["Embed chunks with MiniLM"]
+        Vectorize --> Ready["Verify Chroma vectors and mark the document ready"]
+    end
 
-    Question["Question and request ID"] --> Authorize["Authorize the active session"]
-    Authorize --> Start["SSE start after operation admission"]
-    Start --> Selection["Validate the owned conversation and READY selection"]
-    Selection --> Embed["Embed the question locally"]
-    Embed --> Dense["Dense retrieval within selected documents"]
-    Publish -.-> Dense
-    Dense --> Context["Validated passages and page metadata"]
-    Context --> Retrieve["Prepare retrieval-only result"]
-    Context --> Generate["Optional local generation and citation validation"]
-    Retrieve --> Commit["Persist the completed turn in SQLite"]
-    Generate --> Commit
-    Commit --> Deliver["Recheck authorization and delivery state"]
-    Deliver --> SSE["SSE response then complete"]
+    subgraph Query["2. Ask a question"]
+        Ask["Question and selected ready documents"] --> Match["Embed the question and rank eligible chunks"]
+        Match --> Evidence["Keep up to four passages with page metadata"]
+        Evidence --> Direct["Return retrieved evidence"]
+        Evidence -->|"Optional generation"| Pack["Fit whole passages into the context budget"]
+        Pack --> Ground["Generate and validate cited excerpts"]
+        Direct --> Save["Commit the turn and citations to SQLite"]
+        Ground --> Save
+        Save --> Stream["Deliver the result over SSE"]
+    end
+
+    Ready -->|"Eligible index"| Match
 ```
 
-| Anonymous retrieval parameter | Implementation |
-| --- | --- |
-| Embedding model | `sentence-transformers/all-MiniLM-L6-v2`, CPU, 384 L2-normalized dimensions |
-| Model revision | `1110a243fdf4706b3f48f1d95db1a4f5529b4d41` |
-| PDF chunking | Recursive character splitting, up to 1,000 characters, target overlap of 200. Pages remain separate. Citations use the original one-based page number. |
-| Similarity and Top-K | Chroma HNSW with squared L2 distance, nearest first, at most four chunks per anonymous query. |
-| Selection | One ordered snapshot of 1–16 compatible READY documents, with at most 16,384 indexed chunks in total. Checks combine owner namespace, selected IDs and index fingerprint. Empty, stale and ineligible selections fail closed. |
-| Query behavior | Retrieval mode uses the submitted question without rewriting. A valid search with no matches returns `no_evidence`. Generation uses checked passages and can use up to four preceding owned user questions as reference context. |
-
-A query may emit `start` while work is in progress. The SQLite write checks authorization, conversation and selected-index state and stores both messages, citations and replay state together. The server emits `response` and `complete` only after that write or a validated replay, with additional delivery checks. A connection can drop after commit, so a matching retry can recover the saved pair. Changed inputs require a new request ID.
-
-See the [indexing contract](docs/session-vector-index.md) and [anonymous query and SSE contract](docs/session-query.md).
-
-## Session lifecycle
-
-```mermaid
-flowchart TD
-    Active["Active session"] -->|Inactivity deadline| Terminal["Expired or revoked: immediate access denial"]
-    Active -->|Explicit Clear Session| Terminal
-    Terminal --> Pending["Durable cleanup job"]
-    Pending --> Drain["Signal cancellation and drain owned operations"]
-    Drain --> Files["Delete owned PDFs and partial uploads"]
-    Files --> Vectors["Delete the owned Chroma collection"]
-    Vectors --> Verify["Verify external resource absence"]
-    Verify --> DB["Delete visitor rows in one SQLite transaction"]
-    DB --> Done["Verify row absence and mark cleanup complete"]
-    Drain -.-> Retry["Retain recovery metadata and retry with backoff"]
-    Files -.-> Retry
-    Vectors -.-> Retry
-    Verify -.-> Retry
-    DB -.-> Retry
-    Retry --> Pending
-```
-
-The default inactivity window is one hour. Explicit activity renews it. A refresh can restore an active cookie and its session without extending the deadline. An expired or revoked session cannot be restored. A newly created session gets a new owner identity and cannot inherit the earlier session's resources.
-
-Access denial takes effect before asynchronous physical cleanup completes. SQLite and Chroma deletion can leave storage remnants, and filesystem deletion does not guarantee secure forensic erasure. The [session API](docs/anonymous-session-api.md) and [cleanup contract](docs/session-cleanup.md) describe retention, retries and restart recovery.
+V1 uses 384-dimensional L2-normalized `sentence-transformers/all-MiniLM-L6-v2` embeddings and squared L2 similarity. The recursive splitter uses 1,000-character chunks with a target overlap of 200. Retrieval keeps the nearest four eligible chunks without a fixed score cutoff or a reranking stage. When generation is enabled, the server verifies source IDs and verbatim excerpts against the passages in the prompt before delivering the completed turn. [Vector index](docs/session-vector-index.md) · [Query and SSE contract](docs/session-query.md)
 
 ## Technology stack
 
-| Layer | Local development stack |
+| Layer | Technologies |
 | --- | --- |
-| Frontend | React, TypeScript, Vite, Tailwind CSS and React Router |
-| Backend | Python 3.13, FastAPI, Pydantic Settings, Uvicorn and SQLite |
-| PDF and retrieval | pypdf, sentence-transformers, pinned MiniLM and embedded Chroma |
-| Streaming and ingress | HTTP SSE, nginx and the trusted local TLS Compose overlay |
-| Verification | pytest, Playwright, deterministic local provider fixtures and the offline evaluator self-test |
+| Frontend | React, TypeScript, Vite, Tailwind CSS, React Router |
+| Backend | Python 3.13, FastAPI, Pydantic Settings, Uvicorn, SSE |
+| PDF and AI/ML | pypdf, sentence-transformers, MiniLM, LangChain provider adapters |
+| Storage | SQLite for sessions, conversations and separate opt-in research metrics. Chroma for vectors and private filesystem storage for PDFs. |
+| Infrastructure | Docker Compose and nginx with a trusted local TLS profile |
+| Verification | pytest, Vitest, Playwright Chromium and offline benchmark evaluators |
 
-See [Python requirements](backend/requirements.txt), [dependency constraints](backend/constraints.txt), and the [frontend lockfile](frontend/package-lock.json).
+## Research and performance
 
-## Local development
+### Frozen dense retrieval baseline
 
-Use Docker with Compose for the verified private Linux storage layout, including on Windows. The TLS overlay requires Compose 2.24.4 or later. Native development uses Python 3.13 and Node.js 22. Use synthetic PDFs and isolated storage for verification.
+`docmind-dense-v1.0.0` has 23 questions split into seven calibration and 16 held-out cases. These Top-4 macro averages cover the six calibration and 12 held-out questions with relevance labels. No-evidence cases are evaluated separately. [R5.1 methods and results](docs/R51-REPORT.md) · [Frozen baseline JSON](backend/tests/baselines/dense_v1_0.json)
 
-### Docker Compose
+| Split | Precision@4 | Recall@4 | Hit Rate@4 | MRR@4 | nDCG@4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Calibration | 0.333 | 1.000 | 1.000 | 0.889 | 0.917 |
+| Held out | 0.333 | 1.000 | 1.000 | 1.000 | 1.000 |
 
-From the checkout root, set `SECRET_KEY` in a private root `.env`. Use a unique value of at least 32 characters and keep it out of Git. The application uses it for session-bound CSRF signing. The default profile starts the transition UI and anonymous session foundation. The resource and generation gates default off.
+Controlled lookup latency at Top-4 was 56.6 ms median and 85.1 ms p95 on calibration, and 73.6 ms median and 109.7 ms p95 on the holdout. These warm fixture measurements cover query encoding, selection and rank validation, and vector lookup. They exclude ingestion, HTTP and generation. The separate R5.2 cutoff and R5.3 deduplication and refill experiments left production retrieval unchanged. [Threshold study](docs/R52-REPORT.md) · [Deduplication study](docs/R53-REPORT.md)
 
-```bash
-docker compose config --quiet
-docker compose up --build --wait --wait-timeout 420
-docker compose exec -T frontend nginx -t
-```
+### Controlled generation evaluation
 
-Open `http://localhost` or set `FRONTEND_PORT` to another loopback port. `GET /health` and `GET /api/v1/health/` are liveness endpoints. `GET /api/v1/health/ready` checks SQLite, shared Chroma, embeddings and any enabled private PDF or vector stores. Optional provider diagnostics do not determine readiness. Run `docker compose down` to retain the named volumes.
+The separate R8 run used Groq `openai/gpt-oss-120b` with the frozen evidence. It does not represent the default visitor runtime. [R8 case judgments and scoring](docs/R8-REPORT.md)
 
-### Opt in to anonymous APIs over local HTTPS
+| Measure | Observed result | Evaluation |
+| --- | ---: | --- |
+| Validated generation | 15/23 (65.2%) | Recorded outcomes, including two correct abstentions. The other eight returned retrieval only. |
+| Strict answer correctness | 12/13 (92.3%) | AI-assisted review of generated answers against full evidence. One additional answer was partial. |
+| End-to-end semantic success | 14/23 (60.9%) | AI-assisted review, including correct abstentions and counting retrieval-only outcomes in the denominator. |
+| Citation attribution | 14/14 cited excerpts | Automated source and passage matching. One preview omitted the supporting sentence even though the full citation was correct. |
 
-Use a locally trusted certificate for the ingress hostname. Set `DOCMIND_TLS_CERT` and `DOCMIND_TLS_KEY` to certificate and key files outside the checkout. Specify the exact origin, including the port if HTTPS uses a port other than 443.
+Independent human validation is deferred. These results describe a small controlled fixture.
+
+### Regression evidence
+
+| Checkpoint | Verified scope |
+| --- | --- |
+| R7.6 | 767 backend tests, 56 frontend unit tests, five live local HTTPS scenario groups and six OpenAPI profiles. [Integration evidence](docs/R76-REPORT.md#verification-and-closure) |
+| R7.7 | Production build and type checking, plus 26 Chromium cases using fixture-backed responses. [Browser checkpoint](docs/R77-REPORT.md) |
+| R8 | 39 unique targeted tests across Windows and Linux. The final Linux run covered 30 of those tests. [Regression scope](docs/R8-REPORT.md#verification-limits-and-handoff) |
+
+## Getting started
+
+**Prerequisites.** Use Docker Engine or Docker Desktop in Linux-container mode with Docker Compose 2.24.4 or later, a locally trusted certificate for `localhost`, private writable storage, and the approved MiniLM snapshot already available in the Compose model-cache volume. Compose mounts `backend_model_cache` at `/app/model-cache`. The verified release uses one backend process.
+
+From the V1 checkout root, create a private `.env` with the settings below. Replace the example values with a unique signing secret of at least 32 characters and paths to your local certificate chain and key. Store the TLS files outside the checkout. Use the exact browser origin, including the port if you change `HTTPS_PORT`.
 
 ```dotenv
+SECRET_KEY=<replace-with-a-unique-secret>
+DOCMIND_TLS_CERT=/path/to/localhost-fullchain.pem
+DOCMIND_TLS_KEY=/path/to/localhost-key.pem
 ANONYMOUS_SESSION_ALLOWED_ORIGINS=["https://localhost"]
-ANONYMOUS_SESSION_ALLOW_INSECURE_LOCAL=false
 ANONYMOUS_PDF_ENABLED=true
 ANONYMOUS_INDEX_ENABLED=true
 ANONYMOUS_CONVERSATIONS_ENABLED=true
@@ -165,116 +176,58 @@ ANONYMOUS_QUERY_ENABLED=true
 ANONYMOUS_GENERATION_ENABLED=false
 ```
 
-Use the existing cache for the approved MiniLM revision. Compose mounts the model cache at `/app/model-cache`. The checkpoint used a read-only cached snapshot with offline loading.
-
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.tls.yml config --quiet
 docker compose -f docker-compose.yml -f docker-compose.tls.yml up --build --wait --wait-timeout 420
-docker compose -f docker-compose.yml -f docker-compose.tls.yml exec -T frontend nginx -t
 curl --fail https://localhost/api/v1/health/ready
 ```
 
-Use the [session API](docs/anonymous-session-api.md) to create a session explicitly and retain its cookie. Supply the exact Origin and session-bound CSRF header where required. The overlay keeps the direct HTTP exception off. Use the same Compose files with `down` to stop the stack while retaining its volumes.
+Open [https://localhost](https://localhost), start an anonymous session, upload and index a text-based PDF, select it, and ask a question. Retrieval-only use needs no model API credentials. Stop the stack with `docker compose -f docker-compose.yml -f docker-compose.tls.yml down` to retain its named volumes.
 
-### Native backend and frontend
+<details>
+<summary><strong>Local profile details</strong></summary>
 
-Create a private Python 3.13 environment, install the pinned CPU dependencies, and configure values from [backend/.env.example](backend/.env.example). Start from `backend/` so the settings loader can find that environment file.
+The base HTTP profile binds to loopback for the shell and health checks. Use the TLS overlay for document and chat workflows. The standard profiles leave research storage and the browser analytics adapter off. See the [runtime configuration](docs/runtime-configuration.md) and [optional analytics configuration](docs/R76-REPORT.md#adapter-and-release-boundary).
 
-```bash
-python3.13 -m venv "${HOME}/.venvs/docmind-313"
-source "${HOME}/.venvs/docmind-313/bin/activate"
-python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0'
-python -m pip install -r backend/requirements.txt
-python -m pip check
-cd backend
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers
-```
+</details>
 
-Use the direct HTTP exception only with an exact loopback Origin and a direct loopback peer. For browser sessions through Compose, use the trusted HTTPS setup. In another terminal, run `npm ci` followed by `npm run dev` from `frontend/`. Vite proxies `/api` to the native backend. `VITE_API_URL` remains optional for compatible clients. See [runtime configuration](docs/runtime-configuration.md) for flags, storage paths and lifecycle settings.
+## Privacy and security
 
-### Retrieval-only and zero-paid-API policy
+- Anonymous workspaces use HTTPS cookies, exact Origin checks and session-bound CSRF protection. Documents, vectors and conversations are scoped to their owner.
+- The default expiry is **one hour of inactivity**. Passive restoration and metrics reads leave the deadline alone. Expiry or explicit termination blocks access and starts cleanup with retries and restart recovery. Logical deletion provides no guarantee of forensic erasure.
+- Optional research storage holds allowlisted, sanitized observations separately from visitor data. Sanitized events are retained for 30 days and aggregates for 365 days. The dashboard uses coarse buckets and small-cohort suppression.
+- Parser and quota controls bound work in the supported local profile. Scanned PDFs without embedded text require OCR outside DocMind. The PDF worker shares the application UID and namespaces. [Resource limits](docs/runtime-configuration.md#global-admission-and-storage-headroom)
 
-The default query mode returns selected-document evidence and citations using local embeddings. It requires no provider credentials or paid inference. Optional generation requires opt-in and a trusted local provider factory supplied to the application. The stock application supplies no such factory. The checkpoint used only deterministic local generation fixtures, made zero paid API calls, and used cached model weights.
+**Public release gates remain open.** Public use requires a patched ingress with verified TLS renewal, hard resource and storage limits including a separate research filesystem quota, target recovery checks, and resolution of the Chromium post-EOF cancellation discrepancy. Keep the current ingress on loopback. [Release blockers](docs/R9-READINESS.md#outstanding-items)
 
-## Resource containment
-
-The opt-in anonymous resource API runs on one application process with stable, private Linux storage. The default limits are 50 MiB of input, 1,000 pages, 64,000 extracted characters per page, 4 million extracted characters and 4,096 chunks per document. The pypdf worker has a 15-second wall deadline, a 10-second CPU soft limit, a 384 MiB virtual address-space limit and a 16 MiB output limit.
-
-SQLite reserves per-session and global logical capacity before costly work. Per-session defaults are eight documents, 100 MiB of PDF payload, 8 million extracted characters, 8,192 chunks and 8,192 vectors. Global defaults are 64 live sessions, 128 documents, 1 GiB of PDF payload, 32,768 chunks and 32,768 vectors. Upload, parser, embedding, indexing and query stages have separate concurrency limits. Recovery reconciles interrupted writes on startup and through the cleanup sweep. See [runtime configuration](docs/runtime-configuration.md#global-admission-and-storage-headroom).
-
-## Verification and testing
-
-| R4B.6 checkpoint verification | Fresh result |
-| --- | --- |
-| Backend | 651/651, zero skips. The full run includes six controlled process-crash cases. |
-| Integrated gate | 18/18 Chromium SSE checks across cold and warm runs. Local HTTPS security and live Uvicorn overload, cancellation and permit recovery passed. |
-| Contracts and tooling | Six unchanged OpenAPI profiles. Python 3.13.18 matched 141 active pins and passed pip check. Frontend typecheck, production build and offline evaluator self-test passed. |
-
-| R3.8 checkpoint verification (historical) | Result |
-| --- | --- |
-| Backend | 571/571 with zero skips in one fresh full run |
-| Browser | 36/36 Chromium SSE cases with five workers, and 8/8 frontend transition cases |
-| Trusted HTTPS | 32 fresh R3.8 integration and cleanup cases, plus 84 inherited R3.6 cases |
-| Lifecycle | 35 loopback Uvicorn scenarios and 150 repeated teardown checks |
-| Contracts and packaging | Six exact OpenAPI profiles, lint (four existing warnings), typecheck, production build and offline evaluator self-test. The fresh Python 3.13.18 install matched all 141 active pins and passed pip check. |
-
-Use isolated test storage and the pinned requirements. From the checkout root in the development environment, install the dev requirements after the runtime dependencies. Run the backend tests from `backend/`.
-
-```bash
-python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0'
-python -m pip install -r backend/requirements.txt -r backend/requirements-dev.txt
-python -m pip check
-cd backend
-python -m pytest tests
-python eval_rag.py --selftest
-```
-
-For frontend checks, run `npm run lint`, `npm run typecheck` and `npm run build` from `frontend/`. Point `PLAYWRIGHT_BASE_URL` at the isolated frontend for `npm run test:e2e`. The separate five-worker SSE gate in `frontend/verification/anonymous-sse/` uses a trusted HTTPS fixture and deterministic provider. The offline evaluator self-test is the supported evaluator check. The historical live evaluator still targets retired account endpoints.
-
-## Research direction and roadmap
-
-**V1** establishes a traditional dense retrieval baseline using local embeddings and vector similarity. The controlled storage and query boundaries make it possible to compare retrieval approaches against the same document sets and relevance judgments.
-
-**V2** is planned as adaptive, structure-aware hybrid retrieval inspired by STAIR, with contextual retrieval and a fallback for documents without reliable structure. V2 implementation starts after V1 completes. Future evaluation can compare retrieval precision, recall, mean reciprocal rank, nDCG, answer quality, citation accuracy, query latency, ingestion latency and resource use. Permanent metrics and benchmark infrastructure remain future work.
-
-| Milestone | Scope | Status |
-| --- | --- | --- |
-| R0 | Architecture audit | COMPLETE |
-| R4A | Security foundation | COMPLETE |
-| R1 | Anonymous session management | COMPLETE |
-| R2 | Temporary resource storage | COMPLETE |
-| R3 | Anonymous runtime consolidation | COMPLETE. R3.8 integration, local Git checkpoint and cleanup verified. |
-| R4B | Parser isolation and resource quotas | Local integration and Git checkpoint verified. Disposable host cleanup pending. Public release remains gated. |
-| R5 | Traditional dense RAG optimization | PENDING |
-| R6 | Permanent research metrics | PENDING |
-| R7 | Frontend and dashboard | PENDING |
-| R8 | Research evaluation framework | PENDING |
-| R9 | V1 verification and release | PENDING |
-
-## Known limitations
-
-- Anonymous uploads, indexing, conversations, querying and generation remain opt-in. The browser currently shows the account-retirement transition. The anonymous workspace and dashboard are future R7 work.
-- The historical Chromium cancellation timestamp discrepancy remains unresolved. The local composite SSE gate passed, including browser EOF, byte integrity, ASGI and nginx completion, cleanup and persistence checks. Production browser release verification remains open.
-- Cleanup and cancellation coordination require one application process per private Linux store. Blocking work can outlast cooperative cancellation and retains its permits until it drains. Power-loss durability and cross-store atomicity remain unverified. Logical deletion does not guarantee forensic erasure.
-- The PDF worker shares the application UID and filesystem and network namespaces. pypdf extracts embedded text. Scanned pages without text require a separate OCR workflow. Logical quotas count application payload and index units. Chroma files, SQLite WAL and temporary disk use can grow independently. The 256 MiB free-disk floor is an admission threshold. Use deployment-level hard disk quotas where required. See [PDF extraction limits](docs/runtime-configuration.md#pdf-extraction-limits) and [storage headroom](docs/runtime-configuration.md#global-admission-and-storage-headroom).
-- The production ingress, automated certificate renewal and public-release gates remain open.
-
-## Repository layout
+## Project structure
 
 ```text
 backend/
-  app/api/v1/       Session and opt-in anonymous resource HTTP interfaces
-  app/sessions/     Anonymous authorization, resources, retrieval and cleanup
-  app/services/     Shared extraction, retrieval and provider services
-  tests/            Backend regression and integration tests
-  eval_rag.py       Evaluation helper and self-test
+  app/api/v1/       Session and resource APIs
+  app/sessions/     Owner-scoped storage, retrieval and cleanup
+  app/services/     PDF, embedding and generation services
+  app/research/     Private metrics and benchmark contracts
+  tests/            Regression suites and frozen fixtures
 frontend/
-  src/              React account-retirement transition shell
-  e2e/              Playwright browser tests
-  nginx/            TLS and ingress support
-docs/              Architecture and feature contracts
+  src/features/     Workspace, chat, documents, metrics and analytics
+  e2e/              Browser scenarios
+  nginx/            Local TLS ingress configuration
+docs/
+  assets/           Verified UI captures
 docker-compose.yml
 docker-compose.tls.yml
 ```
 
-Further reading includes the [session model](docs/anonymous-sessions.md), [temporary SQLite resources](docs/temporary-resources.md), [PDF storage](docs/session-pdf-storage.md), [conversations and selections](docs/session-conversations.md), and [termination coordination](docs/session-termination.md). The earlier account-oriented README remains available through the [main branch and Git history](https://github.com/gova-tech-25/DocMind-AI-Powered-PDF-RAG-Chatbot/blob/main/README.md).
+## Roadmap
+
+| Version | Scope |
+| --- | --- |
+| **V1 · complete** | Traditional dense retrieval with a local PDF workspace and a frozen research baseline. |
+| **V2 · planned** | STAIR-inspired retrieval, contextual retrieval and hybrid search. Compare against V1 using matched datasets, split definitions, quality metrics, latency and resource use. [V1-to-V2 handoff](docs/V1-TO-V2-HANDOFF.md) |
+
+## Documentation and author
+
+- [Runtime configuration](docs/runtime-configuration.md) · [Anonymous session API](docs/anonymous-session-api.md) · [Frontend architecture](docs/R7-FRONTEND-ARCHITECTURE.md)
+- [Frozen retrieval study](docs/R51-REPORT.md) · [Generation evaluation](docs/R8-REPORT.md) · [Local deployment readiness](docs/R9-READINESS.md)
+- [Author on GitHub · gova-tech-25](https://github.com/gova-tech-25) · [DocMind repository](https://github.com/gova-tech-25/DocMind-AI-Powered-PDF-RAG-Chatbot)
