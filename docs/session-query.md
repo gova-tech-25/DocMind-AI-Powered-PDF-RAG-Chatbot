@@ -34,6 +34,16 @@ Question length after trimming is 1–2,000 characters. Mode is `retrieval`
 (default) or `generation`. Unknown fields and malformed values are rejected.
 The existing JSON body limit and 32 KiB conversation ingress limit apply.
 
+The browser first reads `GET .../{identifier}/documents?for_query=true`. This
+passive owner-scoped read checks the ordered READY metadata against the current
+index format and returns `document_ids`, an opaque `revision` and
+`generation_available`. Compare the ordered IDs with the reviewed selection.
+Send the revision as `expected_scope` in the POST body. The query service checks
+it against the operation's own snapshot before embedding or replay. A change
+returns an SSE error and leaves the scope unchanged. Physical index checks and
+the existing commit and delivery fences still run at execution time. Earlier
+callers can continue omitting `expected_scope`.
+
 Before streaming, HTTP 400 covers conflicting credentials, 401 missing or
 terminal sessions, 403 Origin or CSRF failures, 404 malformed conversation
 IDs, 409 generation disabled, 413 oversized bodies, 422 invalid body fields,
@@ -140,6 +150,13 @@ document snapshot, then stores both messages and citations together. SQLite
 schema version 4 adds a nullable, bounded assistant-row JSON envelope.
 Legacy turns retain their old shape. Conversation history exposes response
 mode for new turns and keeps the internal fingerprint private.
+
+The chat interface uses `GET .../{identifier}/messages?latest=true&limit=20`
+to load the latest committed messages in chronological order. Pass the returned
+`next_before` as `before` to read an earlier page. The opted-in view includes
+the query request ID, retrieval outcome and generation status on committed
+assistant messages where available. It also preserves authoritative citation
+metadata. The existing forward `after` pagination keeps its original payload.
 
 The persisted request fingerprint binds normalized question, response mode,
 top-K, and the ordered authoritative document snapshot. A separate execution

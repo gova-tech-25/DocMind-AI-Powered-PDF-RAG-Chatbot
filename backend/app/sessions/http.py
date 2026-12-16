@@ -180,17 +180,27 @@ class SessionBoundaryMiddleware:
 
     def _validate(self, request: Request):
         validate_session_request(request, self.settings)
+        if not request.scope.get("query_string"):
+            return
+        path = request.url.path
         document_listing = (self.settings.anonymous_pdf_enabled and request.method == "GET"
-                            and request.url.path.rstrip("/") == self.prefix + "/documents")
-        conversation_listing = (
-            self.settings.anonymous_conversations_enabled and request.method == "GET"
-            and re.fullmatch(re.escape(self.prefix) + r"/conversations(?:/chat_[0-9a-f]{32}/messages)?",
-                             request.url.path) is not None
-            and set(request.query_params) <= {"after", "limit"}
-            and len(request.query_params.multi_items()) == len(request.query_params)
-        )
-        if request.scope.get("query_string") and not (document_listing or conversation_listing):
-            raise error(400, "session_request", "Use only the protected session cookie.")
+                            and path.rstrip("/") == self.prefix + "/documents")
+        if document_listing:
+            return
+        if self.settings.anonymous_conversations_enabled and request.method == "GET":
+            conversations = self.prefix + "/conversations"
+            target = re.escape(conversations) + r"/chat_[0-9a-f]{32}"
+            allowed = set()
+            if path == conversations:
+                allowed = {"after", "limit"}
+            elif re.fullmatch(target + "/messages", path):
+                allowed = {"after", "limit", "latest", "before"}
+            elif self.settings.anonymous_query_enabled and re.fullmatch(target + "/documents", path):
+                allowed = {"for_query"}
+            params = request.query_params
+            if allowed and set(params) <= allowed and len(params.multi_items()) == len(params):
+                return
+        raise error(400, "session_request", "Use only the protected session cookie.")
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":

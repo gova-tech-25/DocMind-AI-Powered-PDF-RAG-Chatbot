@@ -227,6 +227,10 @@ def create_application(*, anonymous_local_provider_factory=None) -> FastAPI:
 
     # Include API routers
     app.include_router(api_router, prefix=_settings.api_v1_prefix)
+    if _settings.research_analytics_enabled:
+        from app.research.analytics_adapter import analytics_router
+
+        app.include_router(analytics_router(_settings), prefix=_settings.api_v1_prefix)
     if _settings.anonymous_conversations_enabled:
         from app.api.v1.session_conversations import router as session_conversations
         app.include_router(session_conversations, prefix=_settings.api_v1_prefix)

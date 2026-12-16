@@ -37,7 +37,7 @@ The excerpt omits other optional fields. The schema includes indexing-independen
 
 ## Research dashboard
 
-The main HTTP application has no dashboard routes. The local service exposes `GET /v1/metrics`, `GET /v1/benchmarks` and its OpenAPI schema through a private Linux Unix socket. A browser cannot connect to it directly. Any future staff-facing server component requires an approved staff boundary and private deployment. The public chat API, frontend proxy and anonymous session cookie must never bridge this socket to visitors. Experiment creation, execution and deletion stay in the local `research_benchmark` CLI.
+At R6.6 the main HTTP application had no dashboard routes. The local service exposes `GET /v1/metrics`, `GET /v1/benchmarks` and its schema through a private Linux Unix socket. In R7.6 the owner approved a single login-free dashboard backed by a default-disabled, allowlisted adapter. The socket remains private. Experiment creation, execution and deletion stay in the local `research_benchmark` CLI. See the [current dashboard boundary](R7-FRONTEND-ARCHITECTURE.md#research-analytics-boundary).
 
 The metrics endpoint accepts one of `latest`, `previous`, `two_weeks_back` and `three_weeks_back`. Each is a distinct sealed UTC week with a documented cutoff. Use only those presets. Avoid client-side rollups, complementary subtotals, CSV export of hidden fields or drill-down. The API provides recorded volumes, terminal and abstention rate intervals, admission, latency, token and evidence distributions. Volumes count operations. Rates carry numerator and denominator ranges. Histograms include sample ranges, bucket units and supported p50/p95 ranges. A null upper bound in a percentile means open-ended.
 

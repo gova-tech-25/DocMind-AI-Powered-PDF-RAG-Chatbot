@@ -1,0 +1,52 @@
+# R7.1 frontend audit and design review
+
+R7.1 is complete as a design phase. The architecture and visual direction await owner approval. The audit baseline is `v1-anonymous` at `ce1ed3e5b4af38951420d4dea76d363f5e32ee0e`. The design documents contain the proposed routes, component hierarchy, state transitions, API map, dependency choices, privacy boundaries and layouts. [Frontend architecture](R7-FRONTEND-ARCHITECTURE.md) · [UI specification](R7-UI-SPECIFICATION.md)
+
+## Current frontend audit
+
+| Area | Observed state and consequence |
+| --- | --- |
+| Entry and routes | Vite builds React from `src/main.tsx`. StrictMode mounts `AccountTransition`. Its recognized account paths show a transition notice and clear three obsolete credential keys. Unmatched routes use the existing 404. `App.tsx` still declares an account-based route tree and is outside the production entry. |
+| Workspace components | Dormant chat, documents, settings, navigation and account pages depend on account state, account DTOs and account hooks. Extract compatible UI primitives where useful after approval. Backend contract adaptation is required before using those feature screens. |
+| State and API | The dormant auth context and Axios client store JWTs in local storage, use retired auth refresh endpoints and attach bearer credentials. Chat and document hooks use legacy resources and account keys. A session-scoped frontend needs in-memory CSRF, browser cookie transport, scoped cache keys and no background expiry extension. |
+| Streaming | The shared parser handles framing, fragmented UTF-8 and early EOF. `consumeQueryStream` wraps it with a legacy event decoder. The isolated anonymous Chromium harness supplies a separate decoder and verifies current browser transport. Production integration needs a validated anonymous decoder and tests for terminal handling and cleanup. |
+| Design primitives and errors | Tailwind tokens, basic controls and Lucide fit the proposal. The current modal lacks demonstrated dialog semantics and focus restoration. The dormant error boundary renders an exception message and logs diagnostic objects. The workspace needs accessible dialogs and sanitized recovery behavior. |
+| Local build and tests | Vite proxies `/api` for development. nginx serves the SPA and disables buffering for conversation streams under the existing private TLS setup. Vitest discovers frontend units. Ordinary Playwright covers the transition shell, and a separate Chromium configuration drives anonymous SSE through trusted HTTPS. Transition assertions should evolve when the entry changes, preserving coverage for obsolete credentials and account routes. |
+
+Audit sources include the [production entry](../frontend/src/main.tsx), [transition page](../frontend/src/pages/account-transition.tsx), [dormant App](../frontend/src/App.tsx), [legacy API client](../frontend/src/services/api.ts), [query client](../frontend/src/lib/query-client.ts), [stream parser](../frontend/src/lib/query-stream.ts), [modal](../frontend/src/components/ui/modal.tsx), [error boundary](../frontend/src/components/ui/error-boundary.tsx), [package scripts](../frontend/package.json), [Vite config](../frontend/vite.config.ts), [Vitest config](../frontend/vitest.config.ts), [transition browser tests](../frontend/e2e/account-transition.spec.ts) and [anonymous SSE harness](../frontend/verification/anonymous-sse/anonymous-sse.spec.ts).
+
+## Level 1 design verification
+
+- Cross-checked session bootstrap, 401 and passive expiry against the route implementation. The proposal shows the workspace immediately and asks for deliberate creation when restoration yields no active session. Refresh of an active session uses the server route and owned history. GET and passive navigation do not renew inactivity.
+- Verified upload and selection semantics against current routes and settings. Batch acceptance can be partial. A successful upload returns stored metadata, while an explicit index call is needed for READY. The server owns retrieval eligibility, selection order and quota decisions. Proposed status copy uses only observed job state and metadata. Deployment capabilities come from approved configuration, and the attachment endpoint supports protected download.
+- Checked POST SSE ordering, terminal status, replay fences, committed-turn recovery and citation differences between live and restored responses. The design treats loss after the commit guard as uncertain delivery. Current route source and R6.6 evidence take precedence over historical release-stage statements in the older session and query docs.
+- Confirmed the metrics UUID header, cookie authorization, passive reads, temporary record limits and unavailable outcomes. The analytics UI can render R6.5 schema fixtures. Live staff browser access needs an independently approved private adapter and an existing staff access boundary.
+- Calculated contrast for proposed light text/status pairs. Main text measured 15.28:1, secondary text on canvas 6.40:1, teal with white 7.58:1, and the four status pairs ranged from 6.24:1 to 7.59:1. Rendered contrast, keyboard flow and responsive accessibility remain implementation checks.
+
+Current contract evidence is in the [session API](anonymous-session-api.md), [query API](session-query.md), [runtime settings](runtime-configuration.md), [R6.5 contracts](R65-REPORT.md), and current [document](../backend/app/api/v1/session_documents.py), [conversation](../backend/app/api/v1/session_conversations.py), [query](../backend/app/api/v1/session_query.py) and [staff dashboard](../backend/app/research/dashboard.py) route sources.
+
+### Inherited verification baseline
+
+R6.6 verified **752 backend tests, 4 frontend unit tests, 10 Chromium SSE cases, successful frontend type checking and production build, and six OpenAPI profiles**. The query-enabled profile includes owner metrics. R7.1 verification consisted of static inspection and contract review. [R6.6 verification report](R66-REPORT.md)
+
+## R7 implementation and acceptance plan
+
+Each phase starts after explicit approval and uses isolated verification with deterministic local fixtures. The backend resource gates stay opt-in.
+
+| Phase | Dependencies | Acceptance | Verification |
+| --- | --- | --- | --- |
+| **R7.1 audit, architecture and visual design** | Verified R6.6, current frontend, route source and R6 contracts | Three design deliverables and updated state. Owner can review the visual direction, bootstrap decision, access boundaries and phase gates. | Level 1 source/contract checks, document links, numeric contrast and repository scope verification. |
+| **R7.2 anonymous session and shell** | R7.1 approval, trusted HTTPS and anonymous session contract | Direct entry and restore, intentional bootstrap and termination, inactivity deadline and passive reads, state clearing, safe retired-route handling, responsive shell and no account requests. | Focused state/transport tests for 401, renewal, concurrent lifecycle and failed creation. Trusted HTTPS Chromium for cookies, CSRF, refresh, cross-tab reconciliation, keyboard navigation and lifecycle. |
+| **R7.3 PDFs and selection** | R7.2, privately enabled PDF/index/conversation routes | Bounded multi-upload, mixed batch outcomes, explicit indexing, status feedback, protected download and delete, and ordered owned selection. Invalid, stale, empty or over-limit scope blocks queries. | Unit and component coverage for limits and ambiguous outcomes. Private browser tests for valid and invalid PDF, quota and busy retries, reload, scope conflicts, deletion and ownership. |
+| **R7.4 chat, SSE and citations** | R7.2–R7.3, privately enabled query contract and deterministic fixtures | Restore history, scope Send to confirmed READY selections, validate POST SSE, preserve terminal and replay semantics, cancel safely and inspect sources. Preserve retrieval and gated generation behavior. | Framing, decoder and reducer tests for fragments, early EOF, identity mismatch and partial transport. Trusted HTTPS Chromium for scope, citations, replay, pre/post-commit disconnect and the inherited post-EOF discrepancy. |
+| **R7.5 owner query metrics** | R7.4, verified R6.5 endpoint | Read by original UUID header, preserve null vs zero and token methods, explain first-output timing and render only within the owning session. | Schema and state tests for bounded 404 retry, abort and stale results. Browser regression for header, passive expiry, owner isolation, reload, replay and unavailable metrics. |
+| **R7.6 private research analytics** | R7.1 contract, separate approved staff policy and adapter for live traffic | Dedicated staff view showing approved sealed windows, ranges and benchmark fields. Public chat remains separate. | Component tests for every availability state and benchmark provenance. With adapter approval, private integration tests for identity, entitlement, forwarded-header spoofing, filters, no-store, suppression and chat isolation. Fixture-only evidence is insufficient for live acceptance. |
+| **R7.7 integration and local checkpoint** | R7.2–R7.6 acceptance and separate checkpoint authorization | Approved routes usable with keyboard and at narrow widths. Lifecycle, upload, retrieval, replay, metrics and staff isolation verified. Preserve research evidence and release limitations. | Applicable backend regression per actual diff and checkpoint instructions, frontend unit/type/build checks, trusted HTTPS desktop/mobile Chromium, contract comparison, accessibility findings, disposable cleanup and branch/diff audit before authorized commit. |
+
+## Owner decisions
+
+- Approve the visual direction, workspace layouts and token palette before frontend implementation. Confirm the proposed restore-first entry and explicit **Start anonymous session** action when a session cannot be restored.
+- Approve R7.2 explicitly to begin shell and lifecycle implementation.
+- Before R7.6 live integration, identify the approved staff identity and private ingress, decide who may read the approved aggregates, and authorize the narrowly scoped adapter. Fixture previews can be reviewed separately. The R6.5 socket cannot directly serve browser requests.
+
+The separate research filesystem quota and historical Chromium post-EOF discrepancy remain open. Public deployment remains gated. Production remains unfiltered Top-K = 4, real-model answer quality remains unverified, and independent blind human annotation and frozen-cutoff reconciliation remain mandatory for R8.

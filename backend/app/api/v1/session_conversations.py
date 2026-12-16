@@ -58,6 +58,11 @@ class Selection(BaseModel):
     document_ids: list[DocumentID] = Field(max_length=100)
 
 
+class QuerySelection(Selection):
+    revision: str | None = None
+    generation_available: bool | None = None
+
+
 class ConversationView(BaseModel):
     id: str
     title: str
@@ -85,11 +90,15 @@ class MessageView(BaseModel):
     citations: list[CitationView]
     created_at: int
     response_mode: Literal["retrieval", "generation"] | None = None
+    query_request_id: str | None = None
+    outcome: Literal["evidence", "no_evidence"] | None = None
+    generation_status: Literal["answered", "partial", "conflicting", "ambiguous", "insufficient_evidence"] | None = None
 
 
 class HistoryPage(BaseModel):
     items: list[MessageView]
     next_after: int | None
+    next_before: int | None = None
 
 
 def _owner(request: Request) -> OwnerContext:
@@ -141,22 +150,53 @@ async def delete(request: Request, owner: Owner, identifier: str):
 @router.get("/{identifier}/messages", response_model=HistoryPage, response_model_exclude_unset=True)
 async def history(request: Request, owner: Owner, identifier: str,
                   after: Annotated[int, Query(ge=0, lt=2**63)] = 0,
-                  limit: Annotated[int, Query(ge=1, le=20)] = 10):
-    rows = await request.app.state.session_messages.list_page(
-        owner, _identifier(identifier), after=after, limit=limit)
+                  limit: Annotated[int, Query(ge=1, le=20)] = 10,
+                  latest: bool = False,
+                  before: Annotated[int | None, Query(gt=0, lt=2**63)] = None):
+    identifier = _identifier(identifier)
+    messages = request.app.state.session_messages
+    if latest:
+        if after:
+            raise error(422, "conversation_input", "Invalid conversation cursor.")
+        rows = await messages.recent_page(owner, identifier, before=before, limit=limit)
+    else:
+        if before is not None:
+            raise error(422, "conversation_input", "Invalid conversation cursor.")
+        rows = await messages.list_page(owner, identifier, after=after, limit=limit)
     for row in rows:
         if "query_state" in row:
-            row["response_mode"] = row["query_state"]["result"]["mode"]
+            result = row["query_state"]["result"]
+            row["response_mode"] = result["mode"]
+            if latest:
+                row["query_request_id"] = row["request_id"]
+                row["outcome"] = result["outcome"]
+                if "generation_status" in result:
+                    row["generation_status"] = result["generation_status"]
         for citation in row["citations"]:
             document_id = citation.get("document_id")
             if document_id is not None and not re.fullmatch(DOC_PATTERN, document_id):
                 citation["document_id"] = None
+    if latest:
+        return {"items": rows, "next_after": None, "next_before": rows[0]["sequence"] if len(rows) == limit else None}
     return {"items": rows, "next_after": rows[-1]["sequence"] if len(rows) == limit else None}
 
 
-@router.get("/{identifier}/documents", response_model=Selection)
-async def selection(request: Request, owner: Owner, identifier: str):
-    ids = await request.app.state.session_selections.get(owner, _identifier(identifier))
+@router.get("/{identifier}/documents", response_model=QuerySelection, response_model_exclude_unset=True)
+async def selection(request: Request, owner: Owner, identifier: str, for_query: bool = False):
+    identifier = _identifier(identifier)
+    state = request.app.state
+    if for_query:
+        if getattr(state, "session_queries", None) is None:
+            raise not_found()
+        from app.sessions.query import scope_revision
+
+        snapshot = await state.session_selections.snapshot(owner, identifier)
+        return {
+            "document_ids": [row.id for row in snapshot],
+            "revision": scope_revision(snapshot),
+            "generation_available": state.session_generation_enabled and state.session_query_provider_factory is not None,
+        }
+    ids = await state.session_selections.get(owner, identifier)
     return {"document_ids": list(ids)}
 
 

@@ -34,6 +34,7 @@ class QueryInput(BaseModel):
                                                max_length=MAX_QUESTION_CHARACTERS, pattern=r"^[^\x00]+$")]
     request_id: UUID
     mode: Literal["retrieval", "generation"] = "retrieval"
+    expected_scope: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")] | None = None
 
 
 class SessionQueryStream(QueryStreamingResponse):
@@ -107,8 +108,9 @@ async def query_stream(request: Request, owner: Owner, identifier: str, data: Qu
     cancelled = Event()
 
     async def generate():
+        arguments = {"expected_scope": data.expected_scope} if data.expected_scope is not None else {}
         async with aclosing(request.app.state.session_queries.events(
-            request.app, owner, identifier, str(data.request_id), data.question, data.mode, cancelled,
+            request.app, owner, identifier, str(data.request_id), data.question, data.mode, cancelled, **arguments,
         )) as events:
             async for event in events:
                 response.frame = (event["type"], event.get("code"))

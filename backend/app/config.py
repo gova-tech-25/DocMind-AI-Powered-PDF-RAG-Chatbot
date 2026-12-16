@@ -153,6 +153,9 @@ class Settings(BaseSettings):
 
     # Opt in by provisioning an independent private Linux directory.
     research_metrics_root: str | None = None
+    research_analytics_enabled: bool = False
+    research_analytics_origin: str | None = None
+    research_analytics_socket: str | None = None
 
     # CORS
     cors_origins: Annotated[List[str], NoDecode] = [

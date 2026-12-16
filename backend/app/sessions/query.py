@@ -47,6 +47,12 @@ def _eligible(snapshot):
         raise error(409, "selection_limit", "The selected indexes are too large for one query.")
 
 
+def scope_revision(snapshot):
+    """Identify the ordered, compatible metadata snapshot without exposing index internals."""
+    _eligible(snapshot)
+    return _fingerprint([asdict(row) for row in snapshot])
+
+
 def _check_and_count_output(context, answer, raw):
     count = context.check_output(answer)
     if answer == raw:
@@ -260,7 +266,7 @@ class SessionQueries:
                 attempt.commit = "committed"
         return saved, False
 
-    async def events(self, app, owner, conversation, request_id, question, mode, cancelled):
+    async def events(self, app, owner, conversation, request_id, question, mode, cancelled, *, expected_scope=None):
         attempt = current_attempt.get()
         def event(kind, **data):
             return {"type": kind, "request_id": request_id, "mode": mode, **data}
@@ -280,6 +286,8 @@ class SessionQueries:
                         yield event("start")
                         selections = app.state.session_selections
                         snapshot = await selections.snapshot(await operation.checkpoint(), conversation)
+                        if expected_scope is not None and scope_revision(snapshot) != expected_scope:
+                            raise error(409, "selection_changed", "The selected documents changed during this request.")
                         saved, replayed = await self._execute(
                             app, operation, conversation, request_id, question, mode, cancelled, snapshot)
 

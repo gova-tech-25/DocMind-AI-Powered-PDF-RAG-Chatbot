@@ -16,14 +16,21 @@ export async function consumeEventStream<Event extends { type: string }>(
   signal: AbortSignal,
   decodeEvent: (value: unknown) => Event | null,
   onEvent: (event: Event) => void,
+  bounds?: { maxBytes: number; maxFrame: number },
 ): Promise<void> {
   const reader = body.getReader();
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder('utf-8', { fatal: Boolean(bounds) });
   let line = '';
   let skipLF = false;
   let data: string[] = [];
   let started = false;
   let terminal = false;
+  let bytes = 0;
+  let frame = 0;
+
+  function invalid() {
+    if (bounds) throw new Error('Invalid query stream frame');
+  }
 
   function acceptLine() {
     const field = line;
@@ -32,21 +39,32 @@ export async function consumeEventStream<Event extends { type: string }>(
       if (!data.length) return;
       const payload = data.join('\n');
       data = [];
+      frame = 0;
       let parsed: unknown;
       try {
         parsed = JSON.parse(payload);
       } catch {
+        invalid();
         return;
       }
       const event = decodeEvent(parsed);
-      if (!event || (event.type === 'start' && started)) return;
+      if (!event || (event.type === 'start' && started)) {
+        invalid();
+        return;
+      }
+      if (event.type === 'heartbeat') return;
       if (event.type === 'start') started = true;
-      if (!started && event.type !== 'error' && event.type !== 'cancelled') return;
+      if (!started && event.type !== 'error' && event.type !== 'cancelled') {
+        invalid();
+        return;
+      }
       terminal = event.type === 'complete' || event.type === 'cancelled' || event.type === 'error';
       signal.throwIfAborted();
       onEvent(event);
     } else if (field === 'data' || field.startsWith('data:')) {
       const value = field.slice(5);
+      frame += value.length + 1;
+      if (bounds && frame > bounds.maxFrame) invalid();
       data.push(value.startsWith(' ') ? value.slice(1) : value);
     }
   }
@@ -64,6 +82,7 @@ export async function consumeEventStream<Event extends { type: string }>(
         acceptLine();
       } else {
         line += ch;
+        if (bounds && line.length > bounds.maxFrame) invalid();
       }
     }
   }
@@ -73,6 +92,8 @@ export async function consumeEventStream<Event extends { type: string }>(
       signal.throwIfAborted();
       const { done, value } = await reader.read();
       signal.throwIfAborted();
+      bytes += value?.byteLength ?? 0;
+      if (bounds && bytes > bounds.maxBytes) invalid();
       acceptText(decoder.decode(value, { stream: !done }));
       if (done) break;
     }

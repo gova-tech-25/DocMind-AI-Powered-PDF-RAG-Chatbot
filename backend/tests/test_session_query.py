@@ -79,6 +79,51 @@ def test_gate_and_openapi(api, monkeypatch):
         main.create_application()
 
 
+def test_expected_scope_rejects_replaced_selection_before_embedding(synthetic_query, monkeypatch):
+    api, index = synthetic_query
+    session, _, root, first = setup(api)
+    second = add(api, session, pdf("Alternate selected evidence."))
+    assert index_post(api, session, second).status_code == 200
+    select(api, session, root, first)
+    preflight = api.http.get(root + "/documents", params={"for_query": True})
+    assert preflight.status_code == 200
+    assert preflight.json()["document_ids"] == [first]
+    select(api, session, root, second)
+
+    async def unexpected_embedding(_question):
+        pytest.fail("A changed scope reached embedding")
+
+    monkeypatch.setattr(index, "embed_question", unexpected_embedding)
+    terminal = events(send(api, session, root, expected_scope=preflight.json()["revision"]))[-1]
+    assert terminal["code"] == "selection_changed"
+    assert table(api, "messages") == []
+    with sqlite3.connect(api.repo.path) as db:
+        db.execute("UPDATE temporary_documents SET index_version=? WHERE id=?", ("retired-index", second))
+    unavailable = api.http.get(root + "/documents", params={"for_query": True})
+    assert unavailable.status_code == 409
+    assert unavailable.json()["detail"]["code"] == "selection_unavailable"
+    assert api.http.get(root + "/documents?for_query=true&for_query=false").status_code == 400
+
+
+def test_query_scope_and_latest_history_recover_a_persisted_request(synthetic_query):
+    api, _ = synthetic_query
+    session, _, root, doc = setup(api)
+    assert api.http.get(root + "/documents", params={"for_query": True}).status_code == 409
+    select(api, session, root, doc)
+    preflight = api.http.get(root + "/documents", params={"for_query": True}).json()
+    request_id = str(uuid4())
+    result = events(send(api, session, root, request_id=request_id, expected_scope=preflight["revision"]))
+    assert result[-1]["type"] == "complete"
+    history = api.http.get(root + "/messages", params={"latest": True, "limit": 1}).json()
+    assert history["items"][0]["query_request_id"] == request_id
+    assert history["items"][0]["outcome"] == "evidence"
+    assert history["items"][0]["id"] == result[-1]["turn"][1]["id"]
+    earlier = api.http.get(root + "/messages",
+                           params={"latest": True, "before": history["next_before"]}).json()
+    assert [item["id"] for item in earlier["items"]] == [result[-1]["turn"][0]["id"]]
+    assert api.http.get(root + "/documents").json() == {"document_ids": [doc]}
+
+
 @pytest.mark.parametrize("boundary,status", [
     ("missing", 401), ("expired", 401), ("revoked", 401), ("csrf", 403),
     ("origin", 403), ("bearer", 400), ("id", 422), ("oversize", 422),

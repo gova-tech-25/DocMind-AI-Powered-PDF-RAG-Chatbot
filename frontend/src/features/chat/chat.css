@@ -1,0 +1,71 @@
+.dm-chat { display: grid; gap: 14px; margin-top: 22px; }
+.dm-chat-scope, .dm-chat-log, .dm-chat-form, .dm-chat-retry {
+  min-width: 0;
+  padding: clamp(14px, 3vw, 22px);
+  border: 1px solid var(--dm-edge);
+  border-radius: 16px;
+  background: var(--dm-surface);
+}
+.dm-chat-scope {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: var(--dm-tint);
+}
+.dm-chat-scope h2, .dm-chat-message h3, .dm-chat-form > label { font-weight: 700; }
+.dm-chat-scope p, .dm-chat-scope ul, .dm-chat-hint, .dm-chat-log > p, .dm-chat-retry p {
+  margin-top: 4px;
+  color: var(--dm-muted);
+  font-size: .875rem;
+}
+.dm-chat-scope li { overflow-wrap: anywhere; }
+.dm-chat-log { display: grid; gap: 16px; }
+.dm-chat-history-actions, .dm-source-actions, .dm-chat-form-actions, .dm-chat-retry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.dm-chat-history-actions, .dm-chat-form-actions { justify-content: space-between; }
+.dm-chat-empty { padding: 24px 0; text-align: center; }
+.dm-chat-message {
+  width: min(100%, 74ch);
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--dm-edge);
+  border-radius: 12px;
+  line-height: 1.55;
+}
+.dm-chat-user { justify-self: end; background: var(--dm-canvas); }
+.dm-chat-copy, .dm-chat-sources blockquote { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dm-chat-copy { margin-top: 6px; }
+.dm-chat-sources { display: grid; gap: 6px; margin-top: 12px; }
+.dm-chat-sources details { border-top: 1px solid var(--dm-edge); }
+.dm-chat-sources summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  color: var(--dm-accent-dark);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  font-weight: 650;
+  font-size: .875rem;
+}
+.dm-chat-sources summary svg { width: 16px; height: 16px; flex: none; }
+.dm-chat-sources blockquote { padding: 6px 12px; margin-bottom: 10px; border-left: 2px solid var(--dm-accent); }
+.dm-source-unavailable { color: var(--dm-muted); font-size: .875rem; }
+.dm-chat-form { display: grid; gap: 8px; }
+.dm-chat-form textarea, .dm-chat-mode select {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--dm-control);
+  border-radius: 8px;
+  background: var(--dm-surface);
+  color: var(--dm-ink);
+}
+.dm-chat-form textarea { resize: vertical; }
+.dm-chat-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .875rem; }
+.dm-chat-mode select { width: auto; min-height: 44px; }

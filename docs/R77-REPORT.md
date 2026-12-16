@@ -1,0 +1,9 @@
+# R7.7 — Integrated verification and local checkpoint
+
+**Status** Complete.
+
+- **Fresh verification** One production build and one Chromium run passed. All 26 browser cases passed in 36 seconds, including all three dashboard cases. The suite covers anonymous session start, restore and termination, PDF upload, indexing and selection, SSE chat and citations, query metrics and analytics. Browser API responses are fixture-backed.
+- **Inherited verification** R7.6 recorded 767 backend passes, 56 frontend unit passes, five live HTTPS scenario groups, six OpenAPI profiles, and frozen benchmark validation. The deployment configuration, dependencies and benchmark data were outside the checkpoint changes. The fresh build also reran TypeScript checking.
+- **Scope and cleanup** The staged review covers the anonymous workspace, analytics, associated tests and documentation. The review found no live credentials, private visitor data, historical storage or temporary artifacts in the checkpoint. Screenshots use approved fixture data. `git diff --check` passed. The loopback preview was stopped. The existing ignored production output stayed local and the sanitized browser log stayed in `%TEMP%/docmind-r77-cce6ca644c884aa99f562fc30a82e7ec/chromium.log`. No Docker resources were created.
+- **Checkpoint** One local commit on `v1-anonymous` follows `ce1ed3e5b4af38951420d4dea76d363f5e32ee0e`. The commit includes this report and the [R8 handoff](R8-HANDOFF.md). `backend/requirements-relaxed.txt` remains unchanged and untracked.
+- **Release gates** The historical post-EOF Chromium cancellation discrepancy remains open. A separate research filesystem quota is still required. Real-model answer quality remains unverified, and independent blind human validation is mandatory for R8. Public deployment remains restricted.

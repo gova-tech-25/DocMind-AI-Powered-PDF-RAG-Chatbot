@@ -277,6 +277,19 @@ class MessageRepository(_Repository):
                 ORDER BY sequence LIMIT ?""", (key, conversation, after, limit)))
         return await self._run(owner, read)
 
+    async def recent_page(self, owner, conversation, *, before=None, limit=20):
+        _id(conversation)
+        _limit(limit)
+        cursor = 2**63 - 1 if before is None else before
+
+        def read(db, key):
+            _row(db, "temporary_conversations", key, conversation)
+            rows = db.execute("""SELECT * FROM temporary_messages
+                WHERE owner_id=? AND conversation_id=? AND sequence<?
+                ORDER BY sequence DESC LIMIT ?""", (key, conversation, cursor, limit)).fetchall()
+            return self._decode(reversed(rows))
+        return await self._run(owner, read)
+
 
 @dataclass(frozen=True)
 class SelectedDocument:
