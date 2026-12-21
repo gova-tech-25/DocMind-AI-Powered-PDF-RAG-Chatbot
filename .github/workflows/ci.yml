@@ -43,7 +43,7 @@ jobs:
           trap 'kill "$backend_pid" 2>/dev/null || true' EXIT
           for i in $(seq 1 120); do
             if curl -fsS --max-time 8 "$BACKEND_URL/api/v1/health/ready" > /dev/null 2>&1; then
-              pytest
+              python -m pytest
               exit $?
             fi
             kill -0 "$backend_pid" 2>/dev/null || break
