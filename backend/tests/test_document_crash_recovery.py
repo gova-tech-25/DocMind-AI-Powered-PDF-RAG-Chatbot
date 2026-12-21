@@ -18,6 +18,7 @@ def test_process_crash_recovery_and_reprocessing(tmp_path, phase):
     (tmp_path / "fixture.pdf").write_bytes(payload)
     db = tmp_path / "private" / "sessions.sqlite3"
     script = Path(__file__).with_name("verification") / "document_crash.py"
+    backend = Path(__file__).resolve().parents[1]
     env = dict(os.environ, SECRET_KEY="a"*64, ANONYMOUS_SESSION_DB_PATH=str(db),
                ANONYMOUS_PDF_ROOT="", ANONYMOUS_PDF_ENABLED="true", ANONYMOUS_INDEX_ENABLED="true",
                ANONYMOUS_CONVERSATIONS_ENABLED="true", ANONYMOUS_QUERY_ENABLED="false",
@@ -25,6 +26,7 @@ def test_process_crash_recovery_and_reprocessing(tmp_path, phase):
                UPLOAD_DIR=str(tmp_path / "legacy-uploads"), ANONYMOUS_SESSION_MAX_DOCUMENTS="1",
                ANONYMOUS_SESSION_MAX_PDF_BYTES=str(len(payload)), ANONYMOUS_SESSION_MAX_CHUNKS="2",
                ANONYMOUS_SESSION_MAX_VECTORS="2", LLM_METADATA_PROBES="false")
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(backend), env.get("PYTHONPATH"))))
 
     def execute(mode, expected):
         result = subprocess.run([sys.executable, str(script), mode, phase, str(tmp_path)], env=env,
