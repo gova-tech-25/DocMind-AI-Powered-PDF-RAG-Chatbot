@@ -113,6 +113,7 @@ test('blocks an empty or incompatible scope and requires review after a revision
   state.disabled = false;
   await page.getByRole('button', { name: 'Confirm query scope' }).click();
   await page.getByRole('textbox', { name: 'Question' }).fill('Check the scoped PDFs.');
+  await expect(page.getByRole('button', { name: 'Send question', exact: true })).toBeEnabled();
   state.revision = '2'.repeat(64);
   await page.getByRole('button', { name: 'Send question', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Confirm query scope' })).toBeVisible();
